@@ -1,21 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'home.dart';
 import 'theme.dart';
 
-void main() => runApp(const SignBridgeApp());
+/// Light, dark, or follow the system. Persisted across launches.
+final themeMode = ValueNotifier<ThemeMode>(ThemeMode.dark);
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final prefs = await SharedPreferences.getInstance();
+  themeMode.value = ThemeMode.values.byName(prefs.getString('theme') ?? 'dark');
+  themeMode.addListener(() => prefs.setString('theme', themeMode.value.name));
+  runApp(const SignBridgeApp());
+}
 
 class SignBridgeApp extends StatelessWidget {
   const SignBridgeApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'SignBridge',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(Brightness.light),
-      darkTheme: buildTheme(Brightness.dark),
-      home: const HomePage(),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: themeMode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'SignBridge',
+        debugShowCheckedModeBanner: false,
+        themeMode: mode,
+        theme: buildTheme(Brightness.light),
+        darkTheme: buildTheme(Brightness.dark),
+        home: const HomePage(),
+      ),
     );
   }
 }

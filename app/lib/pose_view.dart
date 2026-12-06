@@ -14,7 +14,6 @@ class PoseController extends ChangeNotifier {
   Duration _last = Duration.zero;
   double _position = 0;
   bool playing = false;
-  bool loop = true;
   double speed = 1.0;
 
   void setSpeed(double value) {
@@ -74,14 +73,7 @@ class PoseController extends ChangeNotifier {
     _last = elapsed;
     _position += dt * a.fps * speed;
     final end = (a.frames - 1).toDouble();
-    if (_position >= end) {
-      if (loop) {
-        _position = 0;
-      } else {
-        _position = end;
-        pause();
-      }
-    }
+    if (_position >= end) _position = 0;
     final f = _position.floor();
     if (f != _frame) {
       _frame = f;

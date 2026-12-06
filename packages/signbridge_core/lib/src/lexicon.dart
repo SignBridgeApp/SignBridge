@@ -20,7 +20,6 @@ class LexiconEntry {
     required this.frames,
     required this.spanStart,
     required this.spanEnd,
-    required this.source,
   });
 
   final String word;
@@ -29,7 +28,6 @@ class LexiconEntry {
   final int frames;
   final int spanStart;
   final int spanEnd;
-  final String source;
 }
 
 class PoseComponent {
@@ -47,7 +45,6 @@ class PoseComponent {
 class Lexicon {
   Lexicon(Uint8List binary, String headerJson) : _bin = binary {
     final h = jsonDecode(headerJson) as Map<String, dynamic>;
-    fps = (h['fps'] as num).toInt();
     scale = (h['scale'] as num).toDouble();
     pointNames = List<String>.from(h['points'] as List);
     components = [
@@ -67,7 +64,6 @@ class Lexicon {
         frames: e['f'] as int,
         spanStart: e['s'] as int,
         spanEnd: e['e'] as int,
-        source: e['src'] as String,
       );
       _entries[entry.word] = entry;
     }
@@ -81,7 +77,6 @@ class Lexicon {
   final Map<String, int> _index = {};
   final Map<String, PoseClip> _cache = {};
 
-  late final int fps;
   late final double scale;
   late final List<String> pointNames;
   late final List<PoseComponent> components;

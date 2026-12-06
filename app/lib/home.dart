@@ -8,6 +8,7 @@ import 'package:signbridge_core/signbridge_core.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'engine.dart';
+import 'main.dart' show themeMode;
 import 'pose_view.dart';
 import 'theme.dart';
 import 'translation.dart';
@@ -280,6 +281,31 @@ class _Header extends StatelessWidget {
         children: [
           Text('SignBridge', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: p.label)),
           const Spacer(),
+          ValueListenableBuilder<ThemeMode>(
+            valueListenable: themeMode,
+            builder: (context, mode, _) => CupertinoButton(
+              padding: const EdgeInsets.all(8),
+              minimumSize: Size.zero,
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                themeMode.value = switch (mode) {
+                  ThemeMode.system => ThemeMode.light,
+                  ThemeMode.light => ThemeMode.dark,
+                  ThemeMode.dark => ThemeMode.system,
+                };
+              },
+              child: Icon(
+                switch (mode) {
+                  ThemeMode.system => CupertinoIcons.circle_lefthalf_fill,
+                  ThemeMode.light => CupertinoIcons.sun_max_fill,
+                  ThemeMode.dark => CupertinoIcons.moon_fill,
+                },
+                size: 22,
+                color: p.accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             minimumSize: Size.zero,

@@ -25,8 +25,6 @@ class SignAnimation {
   final List<(int, int)> segments;
   final List<String> words;
 
-  double get seconds => frames / fps;
-
   /// Index into [words] that is active at [frame]; the join before a word belongs to the previous word.
   int wordAt(int frame) {
     for (var i = segments.length - 1; i >= 0; i--) {

@@ -10,3 +10,5 @@ app/.dart_tool/
 tools/.venv/
 .idea/
 *.iml
+tools/**/.venv/
+tools/signwriting_export/onnx*/
