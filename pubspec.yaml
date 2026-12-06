@@ -24,6 +24,8 @@ dependencies:
   signwriting_mt:
     path: packages/signwriting_mt
   crypto: ^3.0.8
+  quick_actions: ^1.1.0
+  wakelock_plus: ^1.4.0
 
 dev_dependencies:
   flutter_test:

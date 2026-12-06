@@ -6,9 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signbridge_core/signbridge_core.dart';
 import 'package:signwriting_mt/signwriting_mt.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
 import 'package:speech_to_text/speech_to_text.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'engine.dart';
+import 'launch.dart';
 import 'settings.dart';
 import 'signwriting.dart';
 import 'pose_view.dart';
@@ -24,7 +27,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
+class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final PoseController _pose = PoseController(this);
   final _speech = SpeechToText();
   final _translation = Translation();
@@ -53,13 +56,18 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     SignEngine.load().then((e) {
       if (mounted) setState(() => _engine = e);
     });
+    WidgetsBinding.instance.addObserver(this);
     _signWriting.addListener(_onSignWriting);
     _signWriting.init();
+    Launch.init(onListen: _startLive);
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    _partialTimer?.cancel();
+    if (_live) WakelockPlus.disable();
     _pose.dispose();
     _text.dispose();
     _focus.dispose();
@@ -73,26 +81,70 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (mounted) setState(() => _message = m);
   }
 
+  /// Live mode: the mic stays on while somebody talks. Each pause or finished phrase is signed straight away and
+  /// listening restarts by itself, until the user taps stop.
+  bool _live = false;
+  Timer? _partialTimer;
+  String _lastSigned = '';
+
+  bool _restartPending = false;
+
+  // The mic is only used while the app is on screen.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused && _live) _stopLive(sign: true);
+  }
+
   void _onSpeechStatus(String status) {
-    if ((status == 'done' || status == 'notListening') && mounted && _listening) {
-      setState(() => _listening = false);
+    if (status != 'done' && status != 'notListening') return;
+    if (!mounted || !_listening) return;
+    setState(() => _listening = false);
+    if (_live) {
+      _restartSoon();
+    } else {
       _sign(_text.text);
     }
+  }
+
+  void _restartSoon() {
+    if (_restartPending) return;
+    _restartPending = true;
+    Future.delayed(const Duration(milliseconds: 300), () {
+      _restartPending = false;
+      if (mounted && _live && !_listening) _listenOnce();
+    });
+  }
+
+  // Waiting for somebody to start talking times out again and again: that is normal in live mode.
+  static const _benignErrors = {'error_speech_timeout', 'error_no_match', 'error_busy', 'error_network_timeout'};
+
+  void _onSpeechError(SpeechRecognitionError e) {
+    if (_live && _benignErrors.contains(e.errorMsg)) {
+      if (_listening) setState(() => _listening = false);
+      _restartSoon();
+      return;
+    }
+    if (!e.permanent) return;
+    _stopLive();
+    _setMessage('Speech error: ${e.errorMsg}');
   }
 
   Future<void> _toggleMic() async {
     HapticFeedback.mediumImpact();
     _focus.unfocus();
-    if (_listening) {
-      await _speech.stop();
-      return;
+    if (_live) {
+      await _stopLive(sign: true);
+    } else {
+      await _startLive();
     }
+  }
+
+  Future<void> _startLive() async {
+    if (_live) return;
+    _focus.unfocus();
     // Permissions are requested here, on first use, not at launch.
     if (!_speechReady) {
-      _speechReady = await _speech.initialize(
-        onStatus: _onSpeechStatus,
-        onError: (e) => _setMessage('Speech error: ${e.errorMsg}'),
-      );
+      _speechReady = await _speech.initialize(onStatus: _onSpeechStatus, onError: _onSpeechError);
     }
     if (!_speechReady) {
       _setMessage('Speech recognition is not available. Check the microphone and speech permissions in Settings.');
@@ -100,21 +152,51 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     }
     if (!await _ensureLanguage()) return;
     _setMessage(null);
+    _live = true;
+    _lastSigned = '';
+    WakelockPlus.enable();
+    await _listenOnce();
+  }
+
+  Future<void> _stopLive({bool sign = false}) async {
+    _live = false;
+    _partialTimer?.cancel();
+    WakelockPlus.disable();
+    final text = _text.text;
+    if (_listening) await _speech.stop();
+    if (mounted) setState(() => _listening = false);
+    if (sign && text.trim() != _lastSigned) _sign(text);
+  }
+
+  Future<void> _listenOnce() async {
+    if (!mounted || !_live) return;
     setState(() => _listening = true);
     await _speech.listen(
       listenOptions: SpeechListenOptions(
         partialResults: true,
-        cancelOnError: true,
+        cancelOnError: false,
+        listenMode: ListenMode.dictation,
         localeId: _language.speechLocale,
       ),
       onResult: (r) {
-        _text.text = r.recognizedWords;
+        final words = r.recognizedWords;
+        if (words.trim().isEmpty) return;
+        _text.text = words;
+        _partialTimer?.cancel();
         if (r.finalResult) {
-          setState(() => _listening = false);
-          _sign(r.recognizedWords);
+          _signLive(words);
+        } else {
+          // A short pause in the partial results is a phrase boundary: sign it without waiting for the final result.
+          _partialTimer = Timer(const Duration(milliseconds: 900), () => _signLive(words));
         }
       },
     );
+  }
+
+  void _signLive(String words) {
+    if (words.trim() == _lastSigned) return;
+    _lastSigned = words.trim();
+    _sign(words);
   }
 
   Future<bool> _ensureLanguage() async {
@@ -289,7 +371,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                 _InputBar(
                   controller: _text,
                   focus: _focus,
-                  listening: _listening,
+                  listening: _live,
                   enabled: engine != null,
                   onChanged: _onTextChanged,
                   onSubmitted: _sign,

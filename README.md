@@ -47,6 +47,15 @@ Requires Flutter 3.35 or newer.
   `STRIP_STYLE = non-global` on the Runner target, which is set, so ONNX Runtime's symbols survive release archiving),
   and the first-run language pack download.
 
+### Live listening: widget, shortcut, mic button
+
+Long-press the home screen, choose **Widgets > SignBridge** and drop the *Listen & sign* widget. One tap opens the app and
+starts listening, with no extra taps. The mic keeps listening while people talk: each pause or finished phrase is
+signed straight away, listening restarts by itself, and the screen stays on until you tap stop or leave the app (the
+mic is only used while SignBridge is on screen). The same tap-to-listen action is on the icon's long-press menu
+(Android shortcut, iOS quick action). The iOS quick action is untested, and there is no iOS home-screen widget yet:
+that needs a WidgetKit extension target in Xcode.
+
 ### SignWriting models (optional download)
 
 SignWriting is off until the user turns it on: **Settings > Download SignWriting** fetches two files (74 MB) from a
