@@ -54,6 +54,12 @@ class AslGlosser {
     'hope', 'wish', 'plan', 'decide', 'start', 'begin', 'going', 'have', 'has', 'had', 'able', 'used', 'how', 'what',
     'forget', 'remember', 'learn', 'ready',
   };
+  static const _toAfterAdjective = {
+    'nice', 'glad', 'happy', 'pleased', 'ready', 'easy', 'hard', 'difficult', 'afraid', 'scared', 'excited', 'sad',
+    'proud', 'free', 'sorry', 'lucky', 'eager', 'willing',
+  };
+  static const _objectPronouns = {'me', 'you', 'him', 'her', 'us', 'them'};
+  static const _negators = {'not', 'never', 'nobody', 'nothing', 'none', 'nowhere', 'neither'};
   static const _alias = {
     'he': 'she',
     'us': 'we',
@@ -78,7 +84,7 @@ class AslGlosser {
     'met': 'meet', 'heard': 'hear', 'kept': 'keep', 'lost': 'lose', 'paid': 'pay', 'slept': 'sleep',
     'spoke': 'speak', 'spoken': 'speak', 'woke': 'wake', 'forgot': 'forget', 'began': 'begin', 'fell': 'fall',
   };
-  static const _timeWords = {'yesterday', 'today', 'tomorrow', 'tonight', 'now', 'later', 'soon', 'recently'};
+  static const _timeWords = {'yesterday', 'today', 'tomorrow', 'tonight', 'now', 'recently'};
   static const _timeModifiers = {'last', 'next', 'this', 'every'};
   static const _timeUnits = {
     'week', 'weeks', 'year', 'years', 'month', 'months', 'day', 'days', 'night', 'morning', 'afternoon', 'evening',
@@ -180,11 +186,55 @@ class AslGlosser {
     return [for (final c in digits.split('')) _digits[int.parse(c)]];
   }
 
+  static const _units = {
+    'zero': 0, 'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9,
+    'ten': 10, 'eleven': 11, 'twelve': 12, 'thirteen': 13, 'fourteen': 14, 'fifteen': 15, 'sixteen': 16,
+    'seventeen': 17, 'eighteen': 18, 'nineteen': 19,
+  };
+  static const _tens = {
+    'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90,
+  };
+
+  /// "twenty five" -> "25", so numbers above ten are signed digit by digit like ASL does. Runs of plain
+  /// small number words ("one", "two" apart) stay as they are.
+  List<String> _spokenNumbersToDigits(List<String> words) {
+    bool isNumber(String w) => _units.containsKey(w) || _tens.containsKey(w) || w == 'hundred' || w == 'thousand';
+    final out = <String>[];
+    var i = 0;
+    while (i < words.length) {
+      if (!isNumber(words[i])) {
+        out.add(words[i++]);
+        continue;
+      }
+      var j = i, total = 0, current = 0;
+      while (j < words.length && isNumber(words[j])) {
+        final w = words[j];
+        if (w == 'hundred') {
+          current = (current == 0 ? 1 : current) * 100;
+        } else if (w == 'thousand') {
+          total += (current == 0 ? 1 : current) * 1000;
+          current = 0;
+        } else {
+          current += _units[w] ?? _tens[w]!;
+        }
+        j++;
+      }
+      final value = total + current;
+      if (j - i == 1 && value <= 10) {
+        out.add(words[i]);
+      } else {
+        out.add('$value');
+      }
+      i = j;
+    }
+    return out;
+  }
+
   // ---------------------------------------------------------------- rules
 
   GlossSentence _glossSentence(List<String> words, String terminal) {
     final tokens = <String>[];
-    for (final t in words) {
+    for (final t in _spokenNumbersToDigits(words)) {
       if (RegExp(r'^\d').hasMatch(t)) {
         tokens.addAll(_numberWords(t));
       } else {
@@ -192,14 +242,15 @@ class AslGlosser {
       }
     }
 
-    final startsWh = tokens.isNotEmpty && _wh.contains(tokens.first);
+    final startsWh = [for (var i = 0; i < tokens.length; i++) if (_wh.contains(tokens[i]) && (i == 0 || tokens[i - 1] == ',')) i]
+        .isNotEmpty;
     final isQuestion = terminal == '?' || (startsWh && tokens.length > 2 && _doAux.union(_copula).contains(tokens[1]));
     final type = !isQuestion
         ? SentenceType.statement
         : (startsWh ? SentenceType.whQuestion : SentenceType.yesNoQuestion);
 
     var items = _merge(tokens);
-    final negated = items.any((i) => i.word == 'not' || i.word == 'never');
+    final negated = items.any((i) => _negators.contains(i.word));
 
     items = _dropFunctionWords(items, isQuestion);
     items = _ifFirst(items);
@@ -248,7 +299,17 @@ class AslGlosser {
       if (_articles.contains(w) || _copula.contains(w)) continue;
       // "do you like it?" / "I do not like it": the auxiliary carries no sign. Emphatic "I do like it" keeps it.
       if (_doAux.contains(w) && (question || next == 'not' || next == 'never')) continue;
-      if (w == 'to' && (_toVerbBefore.contains(prev) || _copula.contains(next))) continue;
+      // Perfect aspect ("have you been learning", "it's been a long day") has no sign of its own.
+      if (const {'have', 'has', 'had'}.contains(w) && (next == 'been' || (next == 'you' && k + 2 < items.length && items[k + 2].word == 'been'))) {
+        continue;
+      }
+      if (w == 'to' &&
+          (_toVerbBefore.contains(prev) ||
+              _toAfterAdjective.contains(prev) ||
+              _copula.contains(next) ||
+              _objectPronouns.contains(next))) {
+        continue;
+      }
       if (_aux.contains(w) && !vocabulary.contains(w)) continue;
       out.add(items[k]);
     }

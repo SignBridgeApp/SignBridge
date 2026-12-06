@@ -1,0 +1,107 @@
+# sentence<TAB>expected glosses ('_' joins a multiword sign; ' | ' separates sentences)<TAB>sentence type
+# Rows 1-40 were written by hand before the rules were tuned; rows 41-100 are glosser output reviewed for ASL word order.
+Hello	hello	statement
+Hi there	hello there	statement
+Thank you	thank_you	statement
+Thanks!	thank_you	statement
+How are you?	how you	whQuestion
+What is your name?	your name what	whQuestion
+My name is John	my name john	statement
+Where is the bathroom?	bathroom where	whQuestion
+Who is she?	she who	whQuestion
+Why are you sad?	you sad why	whQuestion
+When do you eat?	you eat when	whQuestion
+How many books do you have?	book you have how many	whQuestion
+Do you like ice cream?	you like ice_cream	yesNoQuestion
+Do you want water?	you want water	yesNoQuestion
+Can you help me?	can you help me	yesNoQuestion
+Are you happy?	you happy	yesNoQuestion
+Is she a teacher?	she teacher	yesNoQuestion
+I am happy	i happy	statement
+I am not happy	i not happy	statement
+I don't know	i not know	statement
+I can't go	i can not go	statement
+He doesn't like milk	she not like milk	statement
+I don't want to go to school tomorrow	tomorrow i not want go to school	statement
+I want to drink water	i want drink water	statement
+I need to eat	i need eat	statement
+The book is on the table	book on table	statement
+I love my mother	i love my mother	statement
+Mom is at home	mom home	statement
+I went to school yesterday	yesterday i go to school	statement
+Tomorrow I will work	tomorrow i will work	statement
+I will see you tonight	tonight i will see you	statement
+I saw him two days ago	two day ago i see she	statement
+If it rains, I will stay home	if rain i will stay home	statement
+I will stay home if it rains	if rain i will stay home	statement
+I have 25 books	i have two five book	statement
+I have 3 friends	i have three friend	statement
+Let's go	we go	statement
+They're eating	they eat	statement
+It's cold today	today cold	statement
+I am learning sign language	i learn sign_language	statement
+Good morning	good morning	statement
+Good night	good night	statement
+Goodbye, see you later	goodbye see you later	statement
+Nice to meet you	nice meet you	statement
+Please sit down	please sit down	statement
+Excuse me, where is the hospital?	excuse me hospital where	whQuestion
+What time is it?	time what	whQuestion
+What do you want to eat?	you want eat what	whQuestion
+Who is your teacher?	your teacher who	whQuestion
+Why are you late?	you late why	whQuestion
+When is your birthday?	your birthday when	whQuestion
+Which book do you like?	book you like which	whQuestion
+How much does it cost?	cost how much	whQuestion
+How do you feel today?	today you feel how	whQuestion
+Where do you work?	you work where	whQuestion
+Do you have any children?	you have any children	yesNoQuestion
+Are you hungry?	you hungry	yesNoQuestion
+Is he your brother?	she your brother	yesNoQuestion
+Can I help you?	can i help you	yesNoQuestion
+Will you come tomorrow?	tomorrow will you come	yesNoQuestion
+Did you finish your homework?	you finish your homework	yesNoQuestion
+Do you understand me?	you understand me	yesNoQuestion
+I do not like coffee	i not like coffee	statement
+She does not know the answer	she not know answer	statement
+We can not go to the party	we can not go to party	statement
+He did not come yesterday	yesterday she not come	statement
+They are not at home	they not home	statement
+I never eat meat	i never eat meat	statement
+Nobody called me	nobody call me	statement
+I don't have a car	i not have car	statement
+Yesterday I met my friend	yesterday i meet my friend	statement
+Tomorrow we will go to the park	tomorrow we will go to park	statement
+Last year I studied in Delhi	last_year i study in delhi	statement
+Next week my sister will visit	next week my sister will visit	statement
+Tonight I want to sleep early	tonight i want sleep early	statement
+I saw him three days ago	three day ago i see she	statement
+This morning I drank tea	this morning i drink tea	statement
+If you are tired, you can rest	if you tired you can rest	statement
+If I have time, I will call you	if i have time i will call you	statement
+I will cook dinner if you come	if you come i will cook dinner	statement
+When it rains I stay inside	when rain i stay inside	statement
+My father works in a big hospital	my father work in big hospital	statement
+My mother is a teacher	my mother teacher	statement
+I have two brothers and one sister	i have two brother and one sister	statement
+She is twenty five years old	she two five year old	statement
+The store opens at nine	store open nine	statement
+There are ten students in the class	there ten student in class	statement
+Please give me some water	please give me some water	statement
+Thank you very much	thank_you very much	statement
+I am sorry I am late	i sorry i late	statement
+I am very happy to see you	i very happy see you	statement
+The doctor said I must rest	doctor say i must rest	statement
+I want to learn sign language	i want learn sign_language	statement
+My friend is deaf	my friend deaf	statement
+Where are you from?	you from where	whQuestion
+I am from India	i from india	statement
+I like to read books	i like read book	statement
+She likes to dance	she like dance	statement
+We eat lunch at noon	we eat lunch noon	statement
+The children are playing outside	children play outside	statement
+Can you speak slowly?	can you speak slowly	yesNoQuestion
+I need to buy a new phone	i need buy new phone	statement
+What is your favorite color?	your favorite color what	whQuestion
+Happy birthday to you	happy birthday you	statement
+How long have you been learning sign language?	you learn sign_language how long	whQuestion

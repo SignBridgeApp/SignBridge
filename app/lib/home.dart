@@ -628,26 +628,11 @@ class _SignWritingCard extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(20)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-            child: Row(
-              children: [
-                Text('SIGNWRITING', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: p.secondary)),
-                const SizedBox(width: 8),
-                if (busy && fsw == null) const CupertinoActivityIndicator(radius: 6),
-              ],
-            ),
-          ),
-          SizedBox(
-            height: 88,
-            child: fsw == null
-                ? null
-                : SignWritingStrip(fsw: fsw!, lineColor: p.label, fillColor: p.card, height: 88),
-          ),
-        ],
+      child: SizedBox(
+        height: 88,
+        child: fsw == null
+            ? Center(child: busy ? const CupertinoActivityIndicator(radius: 8) : null)
+            : SignWritingStrip(fsw: fsw!, lineColor: p.label, fillColor: p.card, height: 88),
       ),
     );
   }
