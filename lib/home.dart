@@ -282,7 +282,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                           children: [
                             _Transcript(plan: _plan!, controller: _pose, english: _english),
                             if (_signWriting != null) _SignWritingCard(fsw: _fsw, busy: _fswBusy),
-                            _Playback(controller: _pose),
                           ],
                         ),
                 ),
@@ -370,6 +369,9 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// Height of the playback row at the bottom of the stage card.
+const _controlsHeight = 52.0;
+
 class _Stage extends StatelessWidget {
   const _Stage({
     required this.engine,
@@ -405,7 +407,11 @@ class _Stage extends StatelessWidget {
       child: Stack(
         children: [
           if (engine != null)
-            Positioned.fill(
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: plan != null ? _controlsHeight : 0,
               child: PoseView(
                 controller: controller,
                 lexicon: engine.lexicon,
@@ -451,22 +457,14 @@ class _Stage extends StatelessWidget {
             Positioned(top: 14, left: 14, child: _Badges(plan: plan)),
           if (plan != null)
             Positioned(
-              top: 6,
-              right: 6,
-              child: CupertinoButton(
-                padding: const EdgeInsets.all(10),
-                minimumSize: Size.zero,
-                onPressed: onMirror,
-                child: Icon(
-                  CupertinoIcons.arrow_left_right_square,
-                  size: 24,
-                  color: mirror ? p.accent : p.secondary,
-                ),
-              ),
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _Playback(controller: controller, mirror: mirror, onMirror: onMirror),
             ),
           if (busy != null)
             Positioned(
-              bottom: 16,
+              bottom: plan != null ? _controlsHeight + 8 : 16,
               left: 0,
               right: 0,
               child: Center(
@@ -642,9 +640,11 @@ class _SignWritingCard extends StatelessWidget {
 }
 
 class _Playback extends StatelessWidget {
-  const _Playback({required this.controller});
+  const _Playback({required this.controller, required this.mirror, required this.onMirror});
 
   final PoseController controller;
+  final bool mirror;
+  final VoidCallback onMirror;
 
   static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5];
 
@@ -654,7 +654,7 @@ class _Playback extends StatelessWidget {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 12, 4),
+        padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
         child: Row(
           children: [
             CupertinoButton(
@@ -688,6 +688,12 @@ class _Playback extends StatelessWidget {
                 '${controller.speed == controller.speed.roundToDouble() ? controller.speed.toInt() : controller.speed}×',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.label),
               ),
+            ),
+            CupertinoButton(
+              padding: const EdgeInsets.all(10),
+              minimumSize: Size.zero,
+              onPressed: onMirror,
+              child: Icon(CupertinoIcons.arrow_left_right_square, size: 24, color: mirror ? p.accent : p.secondary),
             ),
           ],
         ),

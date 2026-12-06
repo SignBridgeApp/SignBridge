@@ -108,10 +108,12 @@ class PoseView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: CustomPaint(
-        painter: PosePainter(controller, lexicon, body, hands, face, mirror),
-        size: Size.infinite,
+    return ClipRect(
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: PosePainter(controller, lexicon, body, hands, face, mirror),
+          size: Size.infinite,
+        ),
       ),
     );
   }
@@ -129,7 +131,7 @@ class PosePainter extends CustomPainter {
   final bool mirror;
 
   // Visible area in shoulder-width units, centred on the shoulders (y grows downwards).
-  static const _minX = -1.15, _maxX = 1.1, _minY = -1.1, _maxY = 1.3;
+  static const _minX = -1.15, _maxX = 1.1, _minY = -1.1, _maxY = 1.5;
 
   @override
   void paint(Canvas canvas, Size size) {
