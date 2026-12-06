@@ -9,7 +9,11 @@ void main() {
     File('${dir.path}/lexicon/lexicon.bin').readAsBytesSync(),
     File('${dir.path}/lexicon/lexicon.json').readAsStringSync(),
   );
-  final glosser = AslGlosser.fromJson(lexicon.words, File('${dir.path}/lemmas.json').readAsStringSync());
+  final glosser = AslGlosser.fromJson(
+    lexicon.words,
+    File('${dir.path}/lemmas.json').readAsStringSync(),
+    File('${dir.path}/pos_tagger.json.gz').readAsBytesSync(),
+  );
 
   String run(String text) => [
         for (final s in glosser.gloss(text)) s.glosses.map((g) => g.replaceAll(' ', '_')).join(' '),

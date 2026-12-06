@@ -26,8 +26,10 @@ class SignEngine {
     final bin = await rootBundle.load('assets/lexicon/lexicon.bin');
     final header = await rootBundle.loadString('assets/lexicon/lexicon.json');
     final lemmas = await rootBundle.loadString('assets/lemmas.json');
+    final tagger = await rootBundle.load('assets/pos_tagger.json.gz');
     final lexicon = Lexicon(bin.buffer.asUint8List(bin.offsetInBytes, bin.lengthInBytes), header);
-    return SignEngine._(lexicon, AslGlosser.fromJson(lexicon.words, lemmas));
+    return SignEngine._(lexicon, AslGlosser.fromJson(
+        lexicon.words, lemmas, tagger.buffer.asUint8List(tagger.offsetInBytes, tagger.lengthInBytes)));
   }
 
   /// English text to animation, or null when nothing can be signed.

@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'tagger.dart';
 
 enum SentenceType { statement, yesNoQuestion, whQuestion }
 
 class GlossItem {
   const GlossItem(this.word, this.gloss);
 
-  /// Surface text as spoken (lowercase).
+  /// Surface text as spoken.
   final String word;
 
   /// Lexicon key when the word has a sign, otherwise the word itself (to be fingerspelled).
@@ -25,34 +28,65 @@ class GlossSentence {
   List<String> get glosses => [for (final i in items) i.gloss];
 }
 
-/// Rule based English to ASL gloss converter. No parser and no model: a lemma table, function-word rules and a
-/// few conservative ASL ordering rules (WH-final, time-first, if-first), in the spirit of upstream
-/// spoken-to-signed `text_to_gloss/rules.py` and `asl.py`.
-class AslGlosser {
-  AslGlosser(this.vocabulary, Map<String, String> lemmas) : _lemmas = lemmas;
+class _Tok {
+  _Tok(this.text, {String? lower}) : lower = lower ?? text.toLowerCase();
 
-  factory AslGlosser.fromJson(Iterable<String> vocabulary, String lemmaJson) => AslGlosser(
+  final String text;
+  String lower;
+  String tag = '';
+
+  /// Replaces the sign for this token (e.g. `would` -> `will`).
+  String? gloss;
+
+  /// Extra signs to place right after this one (`finish`, `more`).
+  final List<String> after = [];
+
+  bool get isVerb => tag.startsWith('VB');
+  bool get isNoun => tag.startsWith('NN') || tag == 'PRP' || tag == 'CD';
+}
+
+class _Segment {
+  _Segment(this.toks, this.kind);
+
+  final List<_Tok> toks;
+
+  /// main, coord, because, fronted (if/when/...), concessive (although)
+  String kind;
+}
+
+/// English to ASL gloss converter. A part-of-speech tagger (NLTK's averaged perceptron, ported to Dart) feeds
+/// rules for clause order, auxiliaries, modals, relative clauses, tense, comparatives, time and WH-questions,
+/// in the spirit of upstream spoken-to-signed `text_to_gloss/rules.py` and `asl.py`. It does not parse; where
+/// the structure is unclear it keeps English order.
+class AslGlosser {
+  AslGlosser(this.vocabulary, Map<String, String> lemmas, this._tagger) : _lemmas = lemmas;
+
+  factory AslGlosser.fromJson(Iterable<String> vocabulary, String lemmaJson, Uint8List taggerGzip) => AslGlosser(
         vocabulary.where((w) => !w.startsWith('#')).toSet(),
         Map<String, String>.from(jsonDecode(lemmaJson) as Map),
+        PosTagger.fromGzip(taggerGzip),
       );
 
   /// Lowercase lexicon words, including multiword phrases such as "thank you".
   final Set<String> vocabulary;
   final Map<String, String> _lemmas;
+  final PosTagger _tagger;
 
   static const _wh = {'what', 'who', 'whom', 'where', 'when', 'why', 'how', 'which', 'whose'};
   static const _articles = {'a', 'an', 'the'};
   static const _copula = {'am', 'is', 'are', 'be', 'been', 'being', 'was', 'were'};
   static const _doAux = {'do', 'does', 'did'};
-  static const _aux = {'would', 'could', 'might', 'shall', 'may', 'must', 'has', 'had', 'having'};
+  static const _perfectAux = {'have', 'has', 'had'};
+  static const _modalSign = {
+    'would': 'will',
+    'shall': 'will',
+    'could': 'can',
+    'might': 'maybe',
+    'may': 'maybe',
+  };
   static const _skip = {
     'of', 'at', 'just', 'very', 'really', 'also', 'so', 'than', 'then', 'as', 'by', 'about', 'it', 'its', 'some',
-    'any', 'too', 'quite', 'rather', 'let', 'oh', 'um', 'uh', 'well', 'actually', 'still', 'yet',
-  };
-  static const _toVerbBefore = {
-    'want', 'wants', 'wanted', 'need', 'needs', 'needed', 'like', 'likes', 'love', 'loves', 'try', 'tries', 'tried',
-    'hope', 'wish', 'plan', 'decide', 'start', 'begin', 'going', 'have', 'has', 'had', 'able', 'used', 'how', 'what',
-    'forget', 'remember', 'learn', 'ready',
+    'any', 'too', 'quite', 'rather', 'let', 'oh', 'um', 'uh', 'well', 'actually', 'still', 'yet', 'own',
   };
   static const _toAfterAdjective = {
     'nice', 'glad', 'happy', 'pleased', 'ready', 'easy', 'hard', 'difficult', 'afraid', 'scared', 'excited', 'sad',
@@ -62,6 +96,8 @@ class AslGlosser {
   static const _negators = {'not', 'never', 'nobody', 'nothing', 'none', 'nowhere', 'neither'};
   static const _alias = {
     'he': 'she',
+    'him': 'she',
+    'hers': 'her',
     'us': 'we',
     'hi': 'hello',
     'hey': 'hello',
@@ -72,7 +108,8 @@ class AslGlosser {
     'mum': 'mother',
     'dad': 'father',
     'cannot': 'can',
-    'him': 'she',
+    'these': 'this',
+    'those': 'that',
     'himself': 'myself',
   };
   static const _irregular = {
@@ -84,18 +121,36 @@ class AslGlosser {
     'met': 'meet', 'heard': 'hear', 'kept': 'keep', 'lost': 'lose', 'paid': 'pay', 'slept': 'sleep',
     'spoke': 'speak', 'spoken': 'speak', 'woke': 'wake', 'forgot': 'forget', 'began': 'begin', 'fell': 'fall',
   };
+  // Irregular simple-past forms (participle-only forms such as "seen" are not listed).
+  static const _irregularPast = {
+    'saw', 'took', 'gave', 'got', 'made', 'knew', 'said', 'told', 'thought', 'bought', 'found', 'felt', 'wrote',
+    'ran', 'drank', 'ate', 'came', 'went', 'did', 'brought', 'taught', 'sat', 'stood', 'met', 'heard', 'kept',
+    'lost', 'paid', 'slept', 'spoke', 'woke', 'forgot', 'began', 'fell',
+  };
+  static const _modalWords = {'will', 'would', 'shall', 'could', 'might', 'may', 'can', 'must', 'should'};
+  static const _comparatives = {'better': 'good', 'best': 'good', 'worse': 'bad', 'worst': 'bad', 'more': 'much'};
+
+  // time expressions
   static const _timeWords = {'yesterday', 'today', 'tomorrow', 'tonight', 'now', 'recently'};
   static const _timeModifiers = {'last', 'next', 'this', 'every'};
   static const _timeUnits = {
     'week', 'weeks', 'year', 'years', 'month', 'months', 'day', 'days', 'night', 'morning', 'afternoon', 'evening',
     'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'weekend',
   };
+  static const _pastTimeWords = {'yesterday', 'ago', 'last', 'earlier', 'before', 'recently', 'once'};
+  static const _futureTimeWords = {'tomorrow', 'tonight', 'next', 'later', 'soon'};
   static const _digits = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+
+  // clause structure
+  static const _frontedSubordinators = {
+    'if', 'when', 'whenever', 'while', 'before', 'after', 'until', 'since', 'once', 'unless',
+  };
+  static const _concessive = {'although', 'though'};
 
   List<GlossSentence> gloss(String text) {
     final result = <GlossSentence>[];
-    for (final (tokens, terminal) in _splitSentences(text)) {
-      final s = _glossSentence(tokens, terminal);
+    for (final (toks, terminal) in _split(text)) {
+      final s = _glossSentence(toks, terminal);
       if (s.items.isNotEmpty) result.add(s);
     }
     return result;
@@ -120,15 +175,16 @@ class AslGlosser {
 
   // ---------------------------------------------------------------- tokenising
 
-  static final _token = RegExp(r"[a-z]+(?:'[a-z]+)*|\d+(?:[.,]\d+)*|[.!?]|,");
+  static final _token = RegExp(r"[A-Za-z]+(?:'[A-Za-z]+)*|\d+(?:[.,]\d+)*|[.!?]|,");
+  static const _copulaHosts = {'it', 'he', 'she', 'that', 'there', 'here', 'what', 'who', 'where', 'how', 'when', 'why'};
 
-  List<(List<String>, String)> _splitSentences(String text) {
-    final raw = _token.allMatches(text.toLowerCase().replaceAll('’', "'")).map((m) => m[0]!).toList();
-    final out = <(List<String>, String)>[];
-    var current = <String>[];
+  List<(List<_Tok>, String)> _split(String text) {
+    final raw = _token.allMatches(text.replaceAll('’', "'")).map((m) => m[0]!).toList();
+    final out = <(List<_Tok>, String)>[];
+    var current = <_Tok>[];
     for (final t in _expand(raw)) {
-      if (t == '.' || t == '!' || t == '?') {
-        if (current.isNotEmpty) out.add((current, t));
+      if (t.lower == '.' || t.lower == '!' || t.lower == '?') {
+        if (current.isNotEmpty) out.add((current, t.lower));
         current = [];
       } else {
         current.add(t);
@@ -138,52 +194,42 @@ class AslGlosser {
     return out;
   }
 
-  static const _copulaHosts = {'it', 'he', 'she', 'that', 'there', 'here', 'what', 'who', 'where', 'how', 'when', 'why'};
-
-  List<String> _expand(List<String> tokens) {
-    final out = <String>[];
+  List<_Tok> _expand(List<String> tokens) {
+    final out = <_Tok>[];
     for (final t in tokens) {
-      switch (t) {
+      final l = t.toLowerCase();
+      switch (l) {
         case "can't":
-          out.addAll(['can', 'not']);
+          out.addAll([_Tok(t.substring(0, 2)), _Tok('not')]);
         case "won't":
-          out.addAll(['will', 'not']);
+          out.addAll([_Tok('will'), _Tok('not')]);
         case "let's":
-          out.add('we');
+          out.add(_Tok('we'));
         case "ain't":
-          out.addAll(['am', 'not']);
+          out.addAll([_Tok('am'), _Tok('not')]);
         case "i'm":
-          out.addAll(['i', 'am']);
+          out.addAll([_Tok('I'), _Tok('am')]);
         default:
-          if (t.endsWith("n't")) {
-            out.addAll([t.substring(0, t.length - 3), 'not']);
-          } else if (t.endsWith("'re")) {
-            out.addAll([t.substring(0, t.length - 3), 'are']);
-          } else if (t.endsWith("'ve")) {
-            out.addAll([t.substring(0, t.length - 3), 'have']);
-          } else if (t.endsWith("'ll")) {
-            out.addAll([t.substring(0, t.length - 3), 'will']);
-          } else if (t.endsWith("'d")) {
-            out.addAll([t.substring(0, t.length - 2), 'would']);
-          } else if (t.endsWith("'s")) {
+          if (l.endsWith("n't")) {
+            out.addAll([_Tok(t.substring(0, t.length - 3)), _Tok('not')]);
+          } else if (l.endsWith("'re")) {
+            out.addAll([_Tok(t.substring(0, t.length - 3)), _Tok('are')]);
+          } else if (l.endsWith("'ve")) {
+            out.addAll([_Tok(t.substring(0, t.length - 3)), _Tok('have')]);
+          } else if (l.endsWith("'ll")) {
+            out.addAll([_Tok(t.substring(0, t.length - 3)), _Tok('will')]);
+          } else if (l.endsWith("'d")) {
+            out.addAll([_Tok(t.substring(0, t.length - 2)), _Tok('would')]);
+          } else if (l.endsWith("'s")) {
             final base = t.substring(0, t.length - 2);
-            out.add(base);
-            if (_copulaHosts.contains(base)) out.add('is');
+            out.add(_Tok(base));
+            if (_copulaHosts.contains(base.toLowerCase())) out.add(_Tok('is'));
           } else {
-            out.add(t);
+            out.add(_Tok(t));
           }
       }
     }
     return out;
-  }
-
-  /// 0-10 are signed as words, larger numbers digit by digit (as ASL does for 20, 25, 300...).
-  List<String> _numberWords(String number) {
-    final digits = number.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isEmpty) return const [];
-    final n = int.parse(digits);
-    if (n <= 10 && !number.contains(RegExp(r'[.,]'))) return [n == 10 ? 'ten' : _digits[n]];
-    return [for (final c in digits.split('')) _digits[int.parse(c)]];
   }
 
   static const _units = {
@@ -195,11 +241,11 @@ class AslGlosser {
     'twenty': 20, 'thirty': 30, 'forty': 40, 'fifty': 50, 'sixty': 60, 'seventy': 70, 'eighty': 80, 'ninety': 90,
   };
 
-  /// "twenty five" -> "25", so numbers above ten are signed digit by digit like ASL does. Runs of plain
-  /// small number words ("one", "two" apart) stay as they are.
-  List<String> _spokenNumbersToDigits(List<String> words) {
-    bool isNumber(String w) => _units.containsKey(w) || _tens.containsKey(w) || w == 'hundred' || w == 'thousand';
-    final out = <String>[];
+  /// "twenty five" -> "25"; numbers above ten are then signed digit by digit, like ASL does.
+  List<_Tok> _spokenNumbersToDigits(List<_Tok> words) {
+    bool isNumber(_Tok t) =>
+        _units.containsKey(t.lower) || _tens.containsKey(t.lower) || t.lower == 'hundred' || t.lower == 'thousand';
+    final out = <_Tok>[];
     var i = 0;
     while (i < words.length) {
       if (!isNumber(words[i])) {
@@ -208,7 +254,7 @@ class AslGlosser {
       }
       var j = i, total = 0, current = 0;
       while (j < words.length && isNumber(words[j])) {
-        final w = words[j];
+        final w = words[j].lower;
         if (w == 'hundred') {
           current = (current == 0 ? 1 : current) * 100;
         } else if (w == 'thousand') {
@@ -220,131 +266,338 @@ class AslGlosser {
         j++;
       }
       final value = total + current;
-      if (j - i == 1 && value <= 10) {
-        out.add(words[i]);
-      } else {
-        out.add('$value');
-      }
+      out.add(j - i == 1 && value <= 10 ? words[i] : _Tok('$value'));
       i = j;
     }
     return out;
   }
 
-  // ---------------------------------------------------------------- rules
-
-  GlossSentence _glossSentence(List<String> words, String terminal) {
-    final tokens = <String>[];
-    for (final t in _spokenNumbersToDigits(words)) {
-      if (RegExp(r'^\d').hasMatch(t)) {
-        tokens.addAll(_numberWords(t));
-      } else {
-        tokens.add(t);
-      }
-    }
-
-    final startsWh = [for (var i = 0; i < tokens.length; i++) if (_wh.contains(tokens[i]) && (i == 0 || tokens[i - 1] == ',')) i]
-        .isNotEmpty;
-    final isQuestion = terminal == '?' || (startsWh && tokens.length > 2 && _doAux.union(_copula).contains(tokens[1]));
-    final type = !isQuestion
-        ? SentenceType.statement
-        : (startsWh ? SentenceType.whQuestion : SentenceType.yesNoQuestion);
-
-    var items = _merge(tokens);
-    final negated = items.any((i) => _negators.contains(i.word));
-
-    items = _dropFunctionWords(items, isQuestion);
-    items = _ifFirst(items);
-    items = _timeFirst(items);
-    if (type == SentenceType.whQuestion) items = _whFinal(items);
-
-    final out = <GlossItem>[];
-    for (final i in items) {
-      if (i.word == ',') continue;
-      final g = _resolve(i);
-      if (g != null) out.add(g);
-    }
-    return GlossSentence(out, type, negated: negated);
+  /// 0-10 are signed as words, larger numbers digit by digit (as ASL does for 20, 25, 300...).
+  List<_Tok> _numberTokens(_Tok t) {
+    final digits = t.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final n = int.parse(digits);
+    final words = n <= 10 && !t.text.contains(RegExp(r'[.,]'))
+        ? [n == 10 ? 'ten' : _digits[n]]
+        : [for (final c in digits.split('')) _digits[int.parse(c)]];
+    return [for (final w in words) _Tok(w)..tag = 'CD'];
   }
 
-  List<GlossItem> _merge(List<String> tokens) {
-    final out = <GlossItem>[];
+  // ---------------------------------------------------------------- sentence
+
+  GlossSentence _glossSentence(List<_Tok> raw, String terminal) {
+    var toks = _spokenNumbersToDigits(raw);
+    final tags = _tagger.tag([for (final t in toks) t.text, if (terminal.isNotEmpty) terminal]);
+    for (var i = 0; i < toks.length; i++) {
+      toks[i].tag = tags[i];
+    }
+    toks = [
+      for (final t in toks)
+        if (RegExp(r'^\d').hasMatch(t.text)) ..._numberTokens(t) else t,
+    ];
+    final lowers = [for (final t in toks) t.lower];
+    toks = _mergePhrases(toks);
+
+    final question = terminal == '?';
+    final pastTime = lowers.any(_pastTimeWords.contains);
+    final futureTime = lowers.any(_futureTimeWords.contains);
+
+    final segments = _reorder(_segment(toks, question));
+    var pastVerb = false;
+    final items = <GlossItem>[];
+    var whQuestion = false;
+    for (final seg in segments) {
+      final clause = _processClause(seg.toks, question: question, futureTime: futureTime, pastTime: pastTime);
+      pastVerb = pastVerb || clause.pastVerb;
+      whQuestion = whQuestion || clause.wh;
+      items.addAll(clause.items);
+    }
+    // Simple past without any time word: mark it with an explicit earlier-time sign.
+    if (pastVerb && !question && !pastTime && !futureTime && vocabulary.contains('before') && items.isNotEmpty) {
+      items.insert(0, const GlossItem('', 'before'));
+    }
+
+    final negated = toks.any((t) => _negators.contains(t.lower));
+    final type = !question
+        ? SentenceType.statement
+        : (whQuestion ? SentenceType.whQuestion : SentenceType.yesNoQuestion);
+    return GlossSentence(items, type, negated: negated);
+  }
+
+  List<_Tok> _mergePhrases(List<_Tok> toks) {
+    final out = <_Tok>[];
     var i = 0;
-    while (i < tokens.length) {
+    while (i < toks.length) {
       var merged = false;
       for (var n = 4; n >= 2 && !merged; n--) {
-        if (i + n > tokens.length) continue;
-        final span = tokens.sublist(i, i + n);
-        if (span.contains(',')) continue;
-        final phrase = span.join(' ');
+        if (i + n > toks.length) continue;
+        final span = toks.sublist(i, i + n);
+        if (span.any((t) => t.tag == ',')) continue;
+        final phrase = span.map((t) => t.lower).join(' ');
         if (vocabulary.contains(phrase)) {
-          out.add(GlossItem(phrase, phrase));
+          out.add(_Tok(phrase)..tag = 'PHR');
           i += n;
           merged = true;
         }
       }
-      if (!merged) {
-        out.add(GlossItem(tokens[i], tokens[i]));
-        i++;
-      }
+      if (!merged) out.add(toks[i++]);
     }
     return out;
   }
 
-  List<GlossItem> _dropFunctionWords(List<GlossItem> items, bool question) {
-    final out = <GlossItem>[];
-    for (var k = 0; k < items.length; k++) {
-      final w = items[k].word;
-      final next = k + 1 < items.length ? items[k + 1].word : '';
-      final prev = k > 0 ? items[k - 1].word : '';
-      if (_articles.contains(w) || _copula.contains(w)) continue;
-      // "do you like it?" / "I do not like it": the auxiliary carries no sign. Emphatic "I do like it" keeps it.
-      if (_doAux.contains(w) && (question || next == 'not' || next == 'never')) continue;
-      // Perfect aspect ("have you been learning", "it's been a long day") has no sign of its own.
-      if (const {'have', 'has', 'had'}.contains(w) && (next == 'been' || (next == 'you' && k + 2 < items.length && items[k + 2].word == 'been'))) {
-        continue;
-      }
-      if (w == 'to' &&
-          (_toVerbBefore.contains(prev) ||
-              _toAfterAdjective.contains(prev) ||
-              _copula.contains(next) ||
-              _objectPronouns.contains(next))) {
-        continue;
-      }
-      if (_aux.contains(w) && !vocabulary.contains(w)) continue;
-      out.add(items[k]);
+  // ---------------------------------------------------------------- clauses
+
+  bool _clauseFollows(List<_Tok> toks, int from) {
+    if (from >= toks.length) return false;
+    const starts = {'PRP', 'NNP', 'NN', 'NNS', 'NNPS', 'DT', 'EX', 'PRP\$', 'CD', 'JJ', 'WP', 'WDT'};
+    if (!starts.contains(toks[from].tag)) return false;
+    for (var j = from; j < toks.length; j++) {
+      if (toks[j].tag == ',') return false;
+      if (toks[j].isVerb || toks[j].tag == 'MD') return true;
     }
-    return out;
+    return false;
   }
 
-  /// "I stay home if it rains" -> IF IT RAINS I STAY HOME.
-  List<GlossItem> _ifFirst(List<GlossItem> items) {
-    final at = items.indexWhere((i) => i.word == 'if');
-    if (at <= 0) return items;
-    return [
-      ...items.sublist(at).where((i) => i.word != ','),
-      ...items.sublist(0, at).where((i) => i.word != ','),
-    ];
+  /// "My brother, who lives in Mumbai, called me": drop both commas so the clause stays inside the main one.
+  List<_Tok> _inlineRelativeClauses(List<_Tok> toks, bool question) {
+    if (question) return toks;
+    final remove = <int>{};
+    for (var i = 0; i + 1 < toks.length; i++) {
+      if (toks[i].tag == ',' && const {'who', 'which', 'whom'}.contains(toks[i + 1].lower) && i > 0 && toks[i - 1].isNoun) {
+        remove.add(i);
+        final close = toks.indexWhere((t) => t.tag == ',', i + 1);
+        if (close > 0) remove.add(close);
+      }
+    }
+    return [for (var i = 0; i < toks.length; i++) if (!remove.contains(i)) toks[i]];
   }
 
-  List<GlossItem> _timeFirst(List<GlossItem> items) {
-    final front = <GlossItem>[];
-    final rest = <GlossItem>[];
+  List<_Segment> _segment(List<_Tok> input, bool question) {
+    final toks = _inlineRelativeClauses(input, question);
+    final segs = <_Segment>[];
+    var start = 0;
+
+    void push(int end) {
+      final part = toks.sublist(start, end).where((t) => t.tag != ',').toList();
+      if (part.isNotEmpty) segs.add(_Segment(part, _kind(part, question, atSentenceStart: segs.isEmpty)));
+    }
+
+    for (var i = 0; i < toks.length; i++) {
+      final t = toks[i];
+      if (t.tag == ',') {
+        push(i);
+        start = i + 1;
+      } else if (i > start) {
+        final subordinator = _frontedSubordinators.contains(t.lower) || _concessive.contains(t.lower) || t.lower == 'because';
+        final notWh = !(question && t.lower == 'when' && i == start);
+        if (subordinator && notWh && _clauseFollows(toks, i + 1)) {
+          push(i);
+          start = i;
+        } else if (t.tag == 'CC' &&
+            const {'and', 'but', 'or'}.contains(t.lower) &&
+            toks.sublist(start, i).any((x) => x.isVerb || x.tag == 'MD') &&
+            _clauseFollows(toks, i + 1)) {
+          push(i);
+          start = i;
+        }
+      }
+    }
+    push(toks.length);
+    return segs;
+  }
+
+  String _kind(List<_Tok> seg, bool question, {required bool atSentenceStart}) {
+    final first = seg.first;
+    final hasClause = seg.length > 2 && _clauseFollows(seg, 1);
+    if (first.tag == 'CC' && const {'and', 'but', 'or'}.contains(first.lower)) return 'coord';
+    if (!hasClause) return 'main';
+    if (_concessive.contains(first.lower)) return 'concessive';
+    if (first.lower == 'because') return 'because';
+    if (_frontedSubordinators.contains(first.lower) && !(question && first.lower == 'when' && atSentenceStart)) {
+      return 'fronted';
+    }
+    return 'main';
+  }
+
+  /// If/when/although clauses come before the main clause in ASL.
+  List<_Segment> _reorder(List<_Segment> segs) {
+    final fronted = [for (final s in segs) if (s.kind == 'fronted' || s.kind == 'concessive') s];
+    if (fronted.isEmpty) return segs;
+    final rest = [for (final s in segs) if (s.kind != 'fronted' && s.kind != 'concessive') s];
+    for (final s in fronted) {
+      if (s.kind == 'concessive') {
+        s.toks.removeAt(0); // although/though
+        if (rest.isNotEmpty) rest.first.toks.insert(0, _Tok('but')..tag = 'CC');
+      } else if (s.toks.first.lower == 'unless') {
+        s.toks
+          ..removeAt(0)
+          ..insertAll(0, [_Tok('if')..tag = 'IN', _Tok('not')..tag = 'RB']);
+      }
+    }
+    return [...fronted, ...rest];
+  }
+
+  // ---------------------------------------------------------------- one clause
+
+  /// "The food was cooked by my grandmother" -> grandmother cooked food (ASL signs agent, verb, patient).
+  List<_Tok> _activize(List<_Tok> toks) {
+    for (var i = 1; i + 1 < toks.length; i++) {
+      if (!const {'was', 'were', 'is', 'are', 'been', 'be'}.contains(toks[i].lower) || toks[i + 1].tag != 'VBN') continue;
+      final by = toks.indexWhere((t) => t.lower == 'by', i + 2);
+      if (by < 0 || by + 1 >= toks.length) return toks;
+      final subject = toks.sublist(0, i);
+      final agent = toks.sublist(by + 1);
+      if (subject.any((t) => t.isVerb || t.tag == 'MD') || agent.any((t) => t.isVerb)) return toks;
+      return [...agent, toks[i + 1], ...subject, ...toks.sublist(i + 2, by)];
+    }
+    return toks;
+  }
+
+  ({List<GlossItem> items, bool pastVerb, bool wh}) _processClause(
+    List<_Tok> input, {
+    required bool question,
+    required bool futureTime,
+    required bool pastTime,
+  }) {
+    final toks = _activize(input);
+    final kept = <_Tok>[];
+    var pastVerb = false;
+    _Tok? pendingFinish;
+    var perfect = false;
+
+    _Tok? nextNonAdverb(int k) {
+      for (var j = k + 1; j < toks.length; j++) {
+        if (toks[j].tag != 'RB') return toks[j];
+      }
+      return null;
+    }
+
+    for (var k = 0; k < toks.length; k++) {
+      final t = toks[k];
+      final lw = t.lower;
+      final prev = k > 0 ? toks[k - 1] : null;
+      final next = k + 1 < toks.length ? toks[k + 1] : null;
+      final clauseStart = k == 0 || (k == 1 && toks[0].tag == 'CC');
+
+      if (lw.isEmpty) continue; // consumed by "going to"
+      if (t.tag == 'PHR') {
+        kept.add(t);
+        continue;
+      }
+      if (_articles.contains(lw)) continue;
+      if (t.tag == 'EX' && ((next != null && (_copula.contains(next.lower) || next.tag == 'MD')) || (prev != null && _copula.contains(prev.lower)))) {
+        continue;
+      }
+      if (_copula.contains(lw)) continue;
+      if (_doAux.contains(lw)) {
+        final follower = nextNonAdverb(k);
+        final inQuestion = question && k < toks.length - 1;
+        if ((follower != null && (follower.tag == 'VB' || follower.tag == 'VBP')) || next?.lower == 'not' || inQuestion) {
+          continue;
+        }
+      }
+      if (_perfectAux.contains(lw)) {
+        // have/has/had + past participle (possibly across the subject in a question) is perfect aspect.
+        final window = toks.skip(k + 1).take(3).toList();
+        final participle = window.where((x) => x.tag == 'VBN' || x.lower == 'been').firstOrNull;
+        if (participle != null) {
+          if (participle.lower != 'been') perfect = true;
+          continue;
+        }
+      }
+      if (lw == 'going' && next?.lower == 'to' && k + 2 < toks.length && toks[k + 2].tag == 'VB') {
+        t.gloss = 'will';
+        toks[k + 1].lower = '';
+        kept.add(t);
+        continue;
+      }
+      if (lw == 'would' && next?.lower == 'like') {
+        next!.gloss = 'want';
+        continue;
+      }
+      if (t.tag == 'MD' || _modalWords.contains(lw)) {
+        final sign = _modalSign[lw];
+        if ((lw == 'will' || sign == 'will') && futureTime) continue;
+        if (sign != null) t.gloss = sign;
+        kept.add(t);
+        continue;
+      }
+      if (t.tag == 'TO') {
+        if (next != null && (next.tag == 'VB' || _objectPronouns.contains(next.lower))) continue;
+        if (prev != null && _toAfterAdjective.contains(prev.lower)) continue;
+        kept.add(t);
+        continue;
+      }
+      if (lw == 'that' && (t.tag == 'IN' || t.tag == 'WDT') && !(prev == null)) continue;
+      if ((lw == 'who' || lw == 'which' || lw == 'whom' || lw == 'that') &&
+          prev != null &&
+          prev.isNoun &&
+          !(question && clauseStart)) {
+        continue;
+      }
+      if (lw == 'than' || lw == 'of') continue;
+      if (t.tag == 'JJR' || t.tag == 'RBR') {
+        t.gloss ??= _comparativeBase(lw);
+        if (!vocabulary.contains(lw) && t.gloss != lw) t.after.add('more');
+      } else if (t.tag == 'JJS' || t.tag == 'RBS') {
+        t.gloss ??= _comparativeBase(lw);
+        if (!vocabulary.contains(lw) && t.gloss != lw) t.after.add('most');
+      }
+      if (t.tag == 'VBD' && (lw.endsWith('ed') || _irregularPast.contains(lw))) pastVerb = true;
+      if (perfect && t.tag == 'VBN' && pendingFinish == null) {
+        pendingFinish = t;
+        if (!toks.any((x) => x.lower == 'for' || x.lower == 'since' || _negators.contains(x.lower))) t.after.add('finish');
+      }
+      kept.add(t);
+    }
+
+    final whClause = question && kept.isNotEmpty && const {'WRB', 'WP', 'WDT', 'WP\$'}.contains(kept.first.tag);
+    var order = _timeFirst(kept);
+    if (whClause) order = _whFinal(order);
+
+    final items = <GlossItem>[];
+    for (final t in order) {
+      final g = _resolve(t);
+      if (g == null) continue;
+      items.add(g);
+      for (final extra in t.after) {
+        items.add(GlossItem(t.text, extra));
+      }
+    }
+    return (items: items, pastVerb: pastVerb, wh: whClause);
+  }
+
+  String _comparativeBase(String w) {
+    final irregular = _comparatives[w];
+    if (irregular != null) return irregular;
+    if (w.endsWith('ier') || w.endsWith('iest')) return '${w.substring(0, w.length - (w.endsWith('ier') ? 3 : 4))}y';
+    for (final suffix in ['er', 'est']) {
+      if (w.endsWith(suffix) && w.length > suffix.length + 2) {
+        var base = w.substring(0, w.length - suffix.length);
+        if (vocabulary.contains(base)) return base;
+        if (base.length > 2 && base[base.length - 1] == base[base.length - 2]) base = base.substring(0, base.length - 1);
+        if (vocabulary.contains(base)) return base;
+        if (vocabulary.contains('${base}e')) return '${base}e';
+      }
+    }
+    return w;
+  }
+
+  List<_Tok> _timeFirst(List<_Tok> items) {
+    final front = <_Tok>[];
+    final rest = <_Tok>[];
     for (var k = 0; k < items.length; k++) {
-      final w = items[k].word;
+      final w = items[k].lower;
       if (_timeWords.contains(w)) {
         front.add(items[k]);
-      } else if (_timeModifiers.contains(w) && k + 1 < items.length && _timeUnits.contains(items[k + 1].word)) {
-        final phrase = '$w ${items[k + 1].word}';
-        if (vocabulary.contains(phrase)) {
-          front.add(GlossItem(phrase, phrase));
-        } else {
-          front.addAll([items[k], items[k + 1]]);
-        }
+      } else if (_timeModifiers.contains(w) && k + 1 < items.length && _timeUnits.contains(items[k + 1].lower)) {
+        final phrase = '$w ${items[k + 1].lower}';
+        front.add(vocabulary.contains(phrase) ? (_Tok(phrase)..tag = 'PHR') : items[k]);
+        if (!vocabulary.contains(phrase)) front.add(items[k + 1]);
         k++;
       } else if (w == 'ago' && rest.isNotEmpty) {
         // "two days ago": pull the quantity and unit forward with "ago".
         final unit = rest.removeLast();
-        final quantity = rest.isNotEmpty && _digits.contains(rest.last.word) ? [rest.removeLast()] : <GlossItem>[];
+        final quantity = rest.isNotEmpty && _digits.contains(rest.last.lower) ? [rest.removeLast()] : <_Tok>[];
         front.addAll([...quantity, unit, items[k]]);
       } else {
         rest.add(items[k]);
@@ -354,36 +607,32 @@ class AslGlosser {
   }
 
   /// WH-words go last in ASL. "how you" stays put, as in the conventional greeting.
-  List<GlossItem> _whFinal(List<GlossItem> items) {
-    final at = items.indexWhere((i) => _wh.contains(i.word));
+  List<_Tok> _whFinal(List<_Tok> items) {
+    final at = items.indexWhere((t) => _wh.contains(t.lower));
     if (at < 0 || items.length == 1) return items;
     final rest = [...items.sublist(0, at), ...items.sublist(at + 1)];
-    if (items[at].word == 'how' && rest.length == 1 && const {'you', 'your'}.contains(rest.first.word)) return items;
-    final length = _whPhraseLength(items, at);
+    if (items[at].lower == 'how' && rest.length == 1 && const {'you', 'your'}.contains(rest.first.lower)) return items;
+    final length = at + 1 < items.length && items[at].lower == 'how' && const {'many', 'much', 'old', 'long'}.contains(items[at + 1].lower)
+        ? 2
+        : 1;
     return [...items.sublist(0, at), ...items.sublist(at + length), ...items.sublist(at, at + length)];
-  }
-
-  /// "how many", "how much", "how old" are one WH phrase.
-  int _whPhraseLength(List<GlossItem> items, int at) {
-    if (at + 1 >= items.length) return 1;
-    final n = items[at + 1].word;
-    return items[at].word == 'how' && const {'many', 'much', 'old', 'long'}.contains(n) ? 2 : 1;
   }
 
   // ---------------------------------------------------------------- lookup
 
-  /// Picks the lexicon key: exact form, alias, lemma, regular inflection, else the word itself (fingerspelled).
-  GlossItem? _resolve(GlossItem item) {
-    final w = item.word;
+  /// Picks the lexicon key: explicit override, exact form, alias, lemma, regular inflection, else the word itself.
+  GlossItem? _resolve(_Tok t) {
+    final w = t.lower;
+    if (t.gloss != null) return GlossItem(t.text, t.gloss!);
     final irregular = _irregular[w];
-    if (irregular != null && vocabulary.contains(irregular)) return GlossItem(w, irregular);
-    if (vocabulary.contains(w)) return item;
+    if (irregular != null && vocabulary.contains(irregular)) return GlossItem(t.text, irregular);
+    if (vocabulary.contains(w)) return GlossItem(t.text, w);
     final alias = _alias[w];
-    if (alias != null && vocabulary.contains(alias)) return GlossItem(w, alias);
+    if (alias != null && vocabulary.contains(alias)) return GlossItem(t.text, alias);
     final lemma = _lemmas[w] ?? _stripSuffix(w);
-    if (lemma != null && vocabulary.contains(lemma)) return GlossItem(w, lemma);
+    if (lemma != null && vocabulary.contains(lemma)) return GlossItem(t.text, lemma);
     if (_skip.contains(w)) return null;
-    return item;
+    return GlossItem(t.text, w);
   }
 
   String? _stripSuffix(String w) {

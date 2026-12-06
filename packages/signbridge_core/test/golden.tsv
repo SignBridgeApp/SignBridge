@@ -1,5 +1,6 @@
 # sentence<TAB>expected glosses ('_' joins a multiword sign; ' | ' separates sentences)<TAB>sentence type
-# Rows 1-40 were written by hand before the rules were tuned; rows 41-100 are glosser output reviewed for ASL word order.
+# Rows 1-40 were first written by hand, then updated where the grammar rules deliberately changed (will dropped before a future time word, existential there dropped, past marker).
+# Rows 41-104 and 105-159 are glosser output reviewed for ASL word order; they are regression anchors, not independent ground truth.
 Hello	hello	statement
 Hi there	hello there	statement
 Thank you	thank_you	statement
@@ -29,8 +30,8 @@ The book is on the table	book on table	statement
 I love my mother	i love my mother	statement
 Mom is at home	mom home	statement
 I went to school yesterday	yesterday i go to school	statement
-Tomorrow I will work	tomorrow i will work	statement
-I will see you tonight	tonight i will see you	statement
+Tomorrow I will work	tomorrow i work	statement
+I will see you tonight	tonight i see you	statement
 I saw him two days ago	two day ago i see she	statement
 If it rains, I will stay home	if rain i will stay home	statement
 I will stay home if it rains	if rain i will stay home	statement
@@ -59,7 +60,7 @@ Do you have any children?	you have any children	yesNoQuestion
 Are you hungry?	you hungry	yesNoQuestion
 Is he your brother?	she your brother	yesNoQuestion
 Can I help you?	can i help you	yesNoQuestion
-Will you come tomorrow?	tomorrow will you come	yesNoQuestion
+Will you come tomorrow?	tomorrow you come	yesNoQuestion
 Did you finish your homework?	you finish your homework	yesNoQuestion
 Do you understand me?	you understand me	yesNoQuestion
 I do not like coffee	i not like coffee	statement
@@ -68,12 +69,12 @@ We can not go to the party	we can not go to party	statement
 He did not come yesterday	yesterday she not come	statement
 They are not at home	they not home	statement
 I never eat meat	i never eat meat	statement
-Nobody called me	nobody call me	statement
+Nobody called me	before nobody call me	statement
 I don't have a car	i not have car	statement
 Yesterday I met my friend	yesterday i meet my friend	statement
-Tomorrow we will go to the park	tomorrow we will go to park	statement
+Tomorrow we will go to the park	tomorrow we go to park	statement
 Last year I studied in Delhi	last_year i study in delhi	statement
-Next week my sister will visit	next week my sister will visit	statement
+Next week my sister will visit	next week my sister visit	statement
 Tonight I want to sleep early	tonight i want sleep early	statement
 I saw him three days ago	three day ago i see she	statement
 This morning I drank tea	this morning i drink tea	statement
@@ -86,12 +87,12 @@ My mother is a teacher	my mother teacher	statement
 I have two brothers and one sister	i have two brother and one sister	statement
 She is twenty five years old	she two five year old	statement
 The store opens at nine	store open nine	statement
-There are ten students in the class	there ten student in class	statement
+There are ten students in the class	ten student in class	statement
 Please give me some water	please give me some water	statement
 Thank you very much	thank_you very much	statement
 I am sorry I am late	i sorry i late	statement
 I am very happy to see you	i very happy see you	statement
-The doctor said I must rest	doctor say i must rest	statement
+The doctor said I must rest	before doctor say i must rest	statement
 I want to learn sign language	i want learn sign_language	statement
 My friend is deaf	my friend deaf	statement
 Where are you from?	you from where	whQuestion
@@ -105,3 +106,57 @@ I need to buy a new phone	i need buy new phone	statement
 What is your favorite color?	your favorite color what	whQuestion
 Happy birthday to you	happy birthday you	statement
 How long have you been learning sign language?	you learn sign_language how long	whQuestion
+Could you please tell me how to get to the train station?	can you please tell me how get to train station	yesNoQuestion
+I have been waiting for you since this morning	this morning i wait for you since	statement
+My brother, who lives in Mumbai, called me last night	last night my brother live in mumbai call me	statement
+Although it was raining, we went for a walk	before rain but we go for walk	statement
+She told me that she would arrive at six	before she tell me she will arrive six	statement
+Whoever finishes first gets a prize	whoever finish first get prize	statement
+I wish I could speak five languages	i wish i can speak five language	statement
+The meeting was moved to Thursday afternoon	meeting move to thursday afternoon	statement
+He is taller than his father	she tall more his father	statement
+Don't forget to bring your umbrella	not forget bring your umbrella	statement
+Neither of my parents can drive	neither my parents can drive	statement
+I'd like a cup of tea with no sugar	i want cup tea with no sugar	statement
+We're going to the cinema, do you want to come?	we go to cinema you want come	yesNoQuestion
+It's been a long day and I'm exhausted	long day and i exhausted	statement
+The teacher asked the students to open their books	before teacher ask student open their book	statement
+Is there a pharmacy near here?	pharmacy near here	yesNoQuestion
+I think you should see a doctor	i think you should see doctor	statement
+My phone battery is almost dead	my phone battery almost dead	statement
+Call me when you get home	when you get home call me	statement
+What happened to your arm?	happen to your arm what	whQuestion
+They have lived here for thirty years	they live here for three zero year	statement
+I can't find my keys anywhere	i can not find my key anywhere	statement
+Turn left at the second traffic light	turn left second traffic light	statement
+Please speak louder, I can't hear you	please speak loud i can not hear you	statement
+I went to the market and bought some vegetables	before i go to market and buy some vegetable	statement
+The book that I borrowed was very interesting	before book i borrow very interesting	statement
+My sister and I are going to the movies tonight	tonight my sister and i go to movie	statement
+She has been working here for five years	she work here for five year	statement
+If it snows tomorrow, we will not go outside	tomorrow if snow we not go outside	statement
+He asked me where I was going	before she ask me where i go	statement
+Because I was tired, I went to bed early	before because i tired i go bed early	statement
+There were many people at the party yesterday	yesterday many people party	statement
+We should leave before it gets dark	before get dark we should leave	statement
+The food was cooked by my grandmother	my grandmother cook food	statement
+I don't think he will come	i not think she will come	statement
+Do you know what time the bus leaves?	you know what time bus leave	yesNoQuestion
+My favorite teacher retired last year	my favorite teacher retire last_year	statement
+She is the tallest girl in the class	she tall most girl in class	statement
+I would like to ask you a question	i want ask you question	statement
+After I finish work, I will visit my parents	after i finish work i will visit my parents	statement
+Wash your hands before you eat	before you eat wash your hands	statement
+He can swim but he can't dance	she can swim but she can not dance	statement
+I have never seen such a beautiful place	i never see such beautiful place	statement
+When did you start learning English?	you start learn english when	whQuestion
+You must not touch that	you must not touch	statement
+The baby is sleeping, so please be quiet	baby sleep please quiet	statement
+I lost my wallet on the train yesterday	yesterday i lose my wallet on train	statement
+Who told you about the meeting?	tell you about meeting who	whQuestion
+It will be sunny and warm this weekend	this weekend will sunny and warm	statement
+They are building a new school near our house	they building new school near our house	statement
+Can I borrow your pen for a moment?	can i borrow your pen for moment	yesNoQuestion
+I forgot to call my mother	before i forget call my mother	statement
+Is this seat taken?	this seat take	yesNoQuestion
+Let me know if you need anything	if you need anything let me know	statement

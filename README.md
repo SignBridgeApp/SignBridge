@@ -3,7 +3,7 @@
 Speech or text to ASL animation, fully on device. Plan: `SignBridge-v2-PLAN.md` (section 2b).
 
 ```
-speech_to_text -> ML Kit translation (to English) -> AslGlosser -> lexicon lookup -> Stitcher -> PoseView (CustomPainter)
+speech_to_text -> ML Kit translation (to English) -> POS tagger + AslGlosser -> lexicon lookup -> Stitcher -> PoseView (CustomPainter)
                                               \-> signwriting_mt (ONNX, background isolate) -> FSW -> SignWritingStrip
 ```
 
@@ -32,7 +32,11 @@ cd ../packages/signbridge_core && dart test
 - Text to animation on an x86 emulator, debug build: 3 to 41 ms cold, at most 3 ms warm; engine load 93 ms.
 
 - SignWriting on device: 74 MB of int8 models, 162 MB RAM, 115 ms per sentence at beam 5 on the emulator; 0.90 similarity to upstream's fp32 beam 5, and the Dart port matches Sockeye exactly on the fp32 graphs (30/30).
+- English to ASL grammar: a Dart port of NLTK's averaged-perceptron POS tagger (1.2 MB, 210/210 tags identical to NLTK on the parity set) drives the rules. They handle clause order (if/when/before/after/unless clauses come first, "although" becomes "but"), auxiliaries and perfect aspect (`finish`), modals (would to will, could to can), relative clauses and "that", passives (agent, verb, patient), comparatives (`tall more`), time-first, WH-last, spoken numbers, and an earlier-time marker for a simple past with no time word. Lowercase input (typical speech output) gives the same result on 54 of 55 test sentences. 0.11 ms per sentence, 279 ms to load on the emulator.
+- 159-sentence golden file (`packages/signbridge_core/test/golden.tsv`): rows 1-40 were hand-written first, the rest are reviewed glosser output, so it guards against regressions rather than proving accuracy.
 
 ## Not done yet
 
-Indian Sign Language, a 100-sentence golden set (40 now, hand-written and tuned alongside the rules), a real-device run (the emulator is x86_64; the plugin's ARM libraries are untested), and a release build with ABI splits (the profile APK is 259 MB because it carries three ABIs).
+Grammar limits: no full parse, so deeply nested sentences keep English order; verbs are not inflected (no directional signs); words outside the 2,000-sign lexicon are fingerspelled. The tagger weights come from NLTK's pretrained model (trained on Wall Street Journal text); check its licence before shipping commercially.
+
+Indian Sign Language, a golden set written independently of the rules (ideally by a signer), a real-device run (the emulator is x86_64; the plugin's ARM libraries are untested), and a release build with ABI splits (the profile APK is 259 MB because it carries three ABIs).
