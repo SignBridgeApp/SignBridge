@@ -20,7 +20,7 @@ jobs:
           cache: true
 
       - name: Fetch SignWriting models
-        # Only for the engine test below; the app downloads the models at runtime. Needs the models-v1 release asset.
+        # Only for the engine test below; the app downloads the models at runtime. Fetches them from SignBridgeApp/models v0.0.
         continue-on-error: true
         run: scripts/fetch_signwriting_models.sh
 

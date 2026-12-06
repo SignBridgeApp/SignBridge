@@ -8,11 +8,11 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:signwriting_mt/signwriting_mt.dart';
 
-/// The two SignWriting model files, attached to a release of the repository. Checksums are in
+/// The two SignWriting model files, attached to the v0.0 release of SignBridgeApp/models. Checksums are in
 /// packages/signwriting_mt/assets/models.sha256.
 const _releaseUrl = String.fromEnvironment(
   'SIGNBRIDGE_MODELS_URL',
-  defaultValue: 'https://github.com/SignBridgeApp/SignBridge/releases/download/models-v1',
+  defaultValue: 'https://github.com/SignBridgeApp/models/releases/download/v0.0',
 );
 
 class _ModelFile {

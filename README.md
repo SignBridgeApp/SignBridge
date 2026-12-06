@@ -50,14 +50,9 @@ Requires Flutter 3.35 or newer.
 ### SignWriting models (optional download)
 
 SignWriting is off until the user turns it on: **Settings > Download SignWriting** fetches two files (74 MB) from a
-release of this repository (tag `models-v1`), checks their SHA-256 and keeps them in the app's cache folder. The switch
+release `v0.0` of [`SignBridgeApp/models`](https://github.com/SignBridgeApp/models/releases/tag/v0.0), checks their SHA-256 and keeps them in the app's cache folder. The switch
 in Settings turns it on and off, and *Delete download* frees the space. Without it the app is about 74 MB smaller and
-everything else works. The files are not committed to git. To publish them:
-
-```bash
-gh release create models-v1 packages/signwriting_mt/assets/encoder.onnx packages/signwriting_mt/assets/decoder.onnx \
-  -R SignBridgeApp/SignBridge --title "SignWriting models" --notes "int8 ONNX export of sign/sockeye-text-to-factored-signwriting"
-```
+everything else works. The files are not committed to git.
 
 To rebuild them from the upstream Hugging Face model, see [`packages/signwriting_mt/README.md`](packages/signwriting_mt/README.md).
 `scripts/fetch_signwriting_models.sh` puts them in `packages/signwriting_mt/assets/` for the engine test. To test the
