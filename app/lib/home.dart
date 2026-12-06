@@ -5,10 +5,12 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signbridge_core/signbridge_core.dart';
+import 'package:signwriting_mt/signwriting_mt.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'engine.dart';
 import 'main.dart' show themeMode;
+import 'signwriting.dart';
 import 'pose_view.dart';
 import 'theme.dart';
 import 'translation.dart';
@@ -31,6 +33,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Timer? _debounce;
 
   SignEngine? _engine;
+  SignWritingService? _signWriting;
+  String? _fsw;
+  String _englishText = '';
+  bool _fswBusy = false;
   SignPlan? _plan;
   SpokenLanguage _language = languages.first;
   bool _speechReady = false;
@@ -47,6 +53,14 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     SignEngine.load().then((e) {
       if (mounted) setState(() => _engine = e);
     });
+    SignWritingService.load().then((s) {
+      if (mounted) {
+        setState(() => _signWriting = s);
+        if (_plan != null) _writeSigns(_englishText, _request);
+      } else {
+        s?.dispose();
+      }
+    });
     _speech.initialize(onStatus: _onSpeechStatus, onError: (e) => _setMessage('Speech error: ${e.errorMsg}')).then((ok) {
       if (mounted) setState(() => _speechReady = ok);
     });
@@ -59,6 +73,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _text.dispose();
     _focus.dispose();
     _translation.dispose();
+    _signWriting?.dispose();
     super.dispose();
   }
 
@@ -145,6 +160,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       setState(() {
         _plan = null;
         _english = null;
+        _fsw = null;
+        _fswBusy = false;
       });
       return;
     }
@@ -157,13 +174,33 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       if (request != _request || !mounted) return;
       final plan = engine.plan(english);
       _pose.load(plan?.animation);
+      _englishText = english;
       setState(() {
+        _fsw = null;
         _plan = plan;
         _english = _language.mlkit == null ? null : english;
         _message = plan == null ? 'Nothing to sign in that sentence.' : null;
       });
+      if (plan != null) _writeSigns(english, request);
     } catch (e) {
       _setMessage('Could not translate: $e');
+    }
+  }
+
+  /// SignWriting follows the animation: it runs on its own isolate and never delays it.
+  Future<void> _writeSigns(String english, int request) async {
+    final service = _signWriting;
+    if (service == null) return;
+    setState(() => _fswBusy = true);
+    final watch = Stopwatch()..start();
+    try {
+      final fsw = await service.translate(english);
+      debugPrint('signbridge: SignWriting "$english" in ${watch.elapsedMilliseconds} ms');
+      if (mounted && request == _request) setState(() => _fsw = fsw);
+    } catch (e) {
+      debugPrint('signbridge: SignWriting failed: $e');
+    } finally {
+      if (mounted && request == _request) setState(() => _fswBusy = false);
     }
   }
 
@@ -240,6 +277,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       : Column(
                           children: [
                             _Transcript(plan: _plan!, controller: _pose, english: _english),
+                            if (_signWriting != null) _SignWritingCard(fsw: _fsw, busy: _fswBusy),
                             _Playback(controller: _pose),
                           ],
                         ),
@@ -573,6 +611,44 @@ class _Transcript extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _SignWritingCard extends StatelessWidget {
+  const _SignWritingCard({required this.fsw, required this.busy});
+
+  final String? fsw;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(20)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Row(
+              children: [
+                Text('SIGNWRITING', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.8, color: p.secondary)),
+                const SizedBox(width: 8),
+                if (busy && fsw == null) const CupertinoActivityIndicator(radius: 6),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 88,
+            child: fsw == null
+                ? null
+                : SignWritingStrip(fsw: fsw!, lineColor: p.label, fillColor: p.card, height: 88),
+          ),
+        ],
+      ),
     );
   }
 }

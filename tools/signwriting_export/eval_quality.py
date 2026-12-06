@@ -8,19 +8,19 @@ import json
 import sys
 from pathlib import Path
 
-from signwriting_evaluation.metrics.similarity import SignWritingSimilarityMetric
-from signwriting_translation.tokenizer import tokenize_spoken_text
-
-from onnx_decode import OnnxTranslator, fsw_from_tokens
+from onnx_decode import OnnxTranslator, fsw_from_tokens  # sets up sys.path for the ref/ clones
+from signwriting_evaluation.metrics.similarity import SignWritingSimilarityMetric  # noqa: E402
+from signwriting_translation.tokenizer import tokenize_spoken_text  # noqa: E402
 
 ref = json.loads(Path("fixtures/reference.json").read_text())
 metric = SignWritingSimilarityMetric()
 cands = {"sockeye_beam5": ref["beam5"], "sockeye_beam1": ref["beam1"]}
 for d in sys.argv[1:] or ["onnx", "onnx_int8"]:
     tr = OnnxTranslator(Path(d), Path(ref["model_path"]))
-    cands[f"{d}_greedy"] = [
-        fsw_from_tokens(tr.greedy(f"$en $ase {tokenize_spoken_text(s)}".split(" "))) for s in ref["sentences"]
-    ]
+    for beam in (1, 5):
+        cands[f"{d}_b{beam}"] = [
+            fsw_from_tokens(tr.beam(f"$en $ase {tokenize_spoken_text(s)}".split(" "), beam)) for s in ref["sentences"]
+        ]
 
 
 def mean_sim(a: list[str], b: list[str]) -> float:

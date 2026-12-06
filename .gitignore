@@ -12,3 +12,5 @@ tools/.venv/
 *.iml
 tools/**/.venv/
 tools/signwriting_export/onnx*/
+app/android/app/src/*/jniLibs/
+packages/signwriting_mt/assets/*.onnx

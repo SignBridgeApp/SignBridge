@@ -71,6 +71,57 @@ class OnnxTranslator:
             cur = np.array([nxt], dtype=np.int64)
         return self.unshift(steps)
 
+    def beam(self, tokens: list[str], k: int = 5) -> list[tuple[str, ...]]:
+        """Beam search with sockeye's scoring: primary-stream costs, length-normalised on finish, greedy factors."""
+        mask, enc_kv = self.encode(self.source_ids(tokens))
+        mask = np.repeat(mask, k, axis=0)
+        enc_kv = [np.repeat(x, k, axis=1) for x in enc_kv]
+        self_kv = [np.zeros((0, k, 1024), np.float32) for _ in range(LAYERS)]
+        max_out = min(self.max_len, int(np.ceil(LENGTH_FACTOR * (len(tokens) + 1))))
+        words = np.full((k, 5), BOS, dtype=np.int64)
+        acc = np.zeros(k, np.float32)
+        finished = np.zeros(k, bool)
+        lengths = np.zeros(k, np.int64)
+        history: list[tuple[np.ndarray, np.ndarray]] = []  # (parent index, word row) per step
+        for t in range(1, max_out + 1):
+            logits, factors, new_kv = self.step(words, np.full((k, 1), t - 1, np.int64), mask, enc_kv, self_kv)
+            logits = logits.astype(np.float32)
+            shifted = logits - logits.max(-1, keepdims=True)
+            cost = np.log(np.exp(shifted).sum(-1, keepdims=True)) - shifted  # -log_softmax
+            factor_ids = np.stack([f.argmax(-1) for f in factors], axis=1)  # greedy, same as argmin of cost
+            scores = cost + acc[:, None]
+            pad_only = np.full_like(scores, np.inf)
+            pad_only[:, PAD] = acc
+            scores = np.where(finished[:, None], pad_only, scores)
+            lengths = lengths + ~finished
+            force_eos = ~finished & (lengths >= max_out)
+            eos_only = np.full_like(scores, np.inf)
+            eos_only[:, EOS] = scores[:, EOS]
+            scores = np.where(force_eos[:, None], eos_only, scores)
+            if t == 1:
+                scores[1:] = np.inf
+            vocab = scores.shape[1]
+            top = np.argsort(scores.reshape(-1), kind="stable")[:k]
+            parent, word = top // vocab, top % vocab
+            acc = scores.reshape(-1)[top]
+            finished, lengths = finished[parent], lengths[parent]
+            done = (word == PAD) | (word == EOS)
+            newly = done ^ finished
+            acc = np.where(newly, acc / lengths, acc)
+            finished = done
+            words = np.concatenate([word[:, None], factor_ids[parent]], axis=1).astype(np.int64)
+            history.append((parent, words.copy()))
+            if finished.all():
+                break
+            self_kv = [kv[:, parent] for kv in new_kv]
+        best = int(np.argsort(acc, kind="stable")[0])
+        self.last_score = float(acc[best])
+        rows = []
+        for parent, w in reversed(history):
+            rows.append(w[best].tolist())
+            best = int(parent[best])
+        return self.unshift(rows[::-1])
+
     def unshift(self, steps: list[list[int]]) -> list[tuple[str, ...]]:
         """Sockeye emits each word's factors one step late (see sockeye.inference._unshift_target_factors)."""
         rows = []
@@ -95,15 +146,16 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", type=Path, default=Path("onnx"))
+    ap.add_argument("--beam", type=int, default=1)
     args = ap.parse_args()
     ref = json.loads(Path("fixtures/reference.json").read_text())
     tr = OnnxTranslator(args.dir, Path(ref["model_path"]))
     hits, t0 = 0, time.time()
-    for s, expected in zip(ref["sentences"], ref["beam1"]):
+    for s, expected in zip(ref["sentences"], ref[f"beam{args.beam}"], strict=True):
         toks = f"$en $ase {tokenize_spoken_text(s)}".split(" ")
-        got = fsw_from_tokens(tr.greedy(toks))
+        got = fsw_from_tokens(tr.greedy(toks) if args.beam == 1 else tr.beam(toks, args.beam))
         hits += got == expected
         if got != expected:
             print("MISMATCH", s, "\n  want", expected[:100], "\n  got ", got[:100])
     n = len(ref["sentences"])
-    print(f"{args.dir}: greedy exact match vs sockeye beam1: {hits}/{n}, {(time.time() - t0) / n * 1000:.0f} ms/sentence")
+    print(f"{args.dir} (beam {args.beam}): exact match vs sockeye beam{args.beam}: {hits}/{n}, {(time.time() - t0) / n * 1000:.0f} ms/sentence")

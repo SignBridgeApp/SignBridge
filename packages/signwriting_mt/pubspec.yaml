@@ -1,0 +1,35 @@
+name: signwriting_mt
+description: On-device English to SignWriting translation (Sockeye Transformer exported to ONNX).
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: ^2.1.0
+  onnxruntime: ^1.4.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  assets:
+    - assets/encoder.onnx
+    - assets/decoder.onnx
+    - assets/vocab_src.json
+    - assets/vocab_trg.json
+    - assets/cl100k_base.tiktoken.gz
+    - assets/symbol_sizes.bin
+  fonts:
+    - family: SuttonSignWritingLine
+      fonts:
+        - asset: assets/fonts/SuttonSignWritingLine.ttf
+    - family: SuttonSignWritingFill
+      fonts:
+        - asset: assets/fonts/SuttonSignWritingFill.ttf

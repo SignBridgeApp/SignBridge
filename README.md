@@ -4,12 +4,14 @@ Speech or text to ASL animation, fully on device. Plan: `SignBridge-v2-PLAN.md` 
 
 ```
 speech_to_text -> ML Kit translation (to English) -> AslGlosser -> lexicon lookup -> Stitcher -> PoseView (CustomPainter)
+                                              \-> signwriting_mt (ONNX, background isolate) -> FSW -> SignWritingStrip
 ```
 
 | Path | What |
 |---|---|
 | `tools/` | Python (uv). `build_lexicon.py` packs the WLASL poses + ASL fingerspelling into `lexicon.bin`; `build_lemmas.py` exports the lemma table; `reference_stitch.py` is the numpy reference the Dart stitcher is tested against |
 | `packages/signbridge_core/` | Pure Dart: lexicon reader, English to ASL glosser, sign stitcher. `dart test` |
+| `packages/signwriting_mt/` | On-device English to SignWriting: Sockeye Transformer as int8 ONNX, Dart tokenizer and beam search, renderer. See its README |
 | `app/` | Flutter app (Android). `flutter test integration_test -d <device>` benchmarks the pipeline on device |
 | `ref/`, `data/` | Upstream clones and the v1 model release (git-ignored) |
 
@@ -29,6 +31,8 @@ cd ../packages/signbridge_core && dart test
 - Dart stitcher matches the Python reference within 1e-3 on 5 sentences, including frame counts and visibility.
 - Text to animation on an x86 emulator, debug build: 3 to 41 ms cold, at most 3 ms warm; engine load 93 ms.
 
+- SignWriting on device: 74 MB of int8 models, 162 MB RAM, 115 ms per sentence at beam 5 on the emulator; 0.90 similarity to upstream's fp32 beam 5, and the Dart port matches Sockeye exactly on the fp32 graphs (30/30).
+
 ## Not done yet
 
-On-device SignWriting (Sockeye to ONNX), Indian Sign Language, a 100-sentence golden set (40 now, hand-written and tuned alongside the rules), a real-device run, and the Malayalam online fallback (ML Kit has no Malayalam, so it is omitted from the language list).
+Indian Sign Language, a 100-sentence golden set (40 now, hand-written and tuned alongside the rules), a real-device run (the emulator is x86_64; the plugin's ARM libraries are untested), and a release build with ABI splits (the profile APK is 259 MB because it carries three ABIs).
