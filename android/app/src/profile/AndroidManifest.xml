@@ -4,4 +4,6 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Profile builds can fetch the SignWriting models from a local server (dart-define SIGNBRIDGE_MODELS_URL). -->
+    <application android:usesCleartextTraffic="true"/>
 </manifest>

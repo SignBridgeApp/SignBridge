@@ -1,0 +1,11 @@
+name: signbridge_core
+description: On-device pose lexicon reader, English to ASL glosser and sign stitcher for SignBridge.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0

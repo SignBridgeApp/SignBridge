@@ -42,3 +42,20 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# SignBridge v2 workspace
+ref/
+data/
+.venv/
+__pycache__/
+build/
+tools/.venv/
+tools/**/.venv/
+tools/signwriting_export/onnx*/
+android/app/src/*/jniLibs/
+packages/signwriting_mt/assets/*.onnx
+
+# from the v2 app project
+.build/
+.swiftpm/
+/coverage/

@@ -1,0 +1,21 @@
+[project]
+name = "sw-export"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "huggingface-hub>=2.6.0",
+    "numpy>=2.5.5",
+    "onnx>=1.23.2",
+    "onnxruntime>=1.32.0",
+    "scipy>=1.18.1",
+    "signwriting",
+    "sockeye",
+    "tiktoken>=0.14.0",
+    "tokenizers>=0.23.3",
+]
+
+[tool.uv.sources]
+sockeye = { git = "https://github.com/sign-language-processing/sockeye" }
+signwriting = { git = "https://github.com/sign-language-processing/signwriting" }
