@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'home.dart';
+import 'theme.dart';
 
 void main() => runApp(const SignBridgeApp());
 
@@ -9,14 +10,11 @@ class SignBridgeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-          useMaterial3: true,
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF3F6BFF), brightness: b),
-        );
     return MaterialApp(
       title: 'SignBridge',
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
+      debugShowCheckedModeBanner: false,
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
       home: const HomePage(),
     );
   }

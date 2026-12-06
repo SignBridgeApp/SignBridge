@@ -101,20 +101,24 @@ class PoseView extends StatelessWidget {
     super.key,
     required this.controller,
     required this.lexicon,
-    required this.color,
+    required this.body,
+    required this.hands,
+    required this.face,
     this.mirror = false,
   });
 
   final PoseController controller;
   final Lexicon lexicon;
-  final Color color;
+  final Color body;
+  final Color hands;
+  final Color face;
   final bool mirror;
 
   @override
   Widget build(BuildContext context) {
     return RepaintBoundary(
       child: CustomPaint(
-        painter: PosePainter(controller, lexicon, color, mirror),
+        painter: PosePainter(controller, lexicon, body, hands, face, mirror),
         size: Size.infinite,
       ),
     );
@@ -122,15 +126,18 @@ class PoseView extends StatelessWidget {
 }
 
 class PosePainter extends CustomPainter {
-  PosePainter(this.controller, this.lexicon, this.color, this.mirror) : super(repaint: controller);
+  PosePainter(this.controller, this.lexicon, this.body, this.hands, this.face, this.mirror)
+      : super(repaint: controller);
 
   final PoseController controller;
   final Lexicon lexicon;
-  final Color color;
+  final Color body;
+  final Color hands;
+  final Color face;
   final bool mirror;
 
   // Visible area in shoulder-width units, centred on the shoulders (y grows downwards).
-  static const _minX = -1.9, _maxX = 1.9, _minY = -2.0, _maxY = 1.5;
+  static const _minX = -1.15, _maxX = 1.1, _minY = -1.1, _maxY = 1.3;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -149,15 +156,17 @@ class PosePainter extends CustomPainter {
 
     bool visible(int k) => a.visible[frame * p + k] == 1;
 
-    final stroke = (scale / 120).clamp(1.0, 4.0);
+    final stroke = (scale / 100).clamp(1.2, 5.0);
     for (final c in lexicon.components) {
       final isFace = c.name == 'FACE_LANDMARKS';
       final isHand = c.name.endsWith('HAND_LANDMARKS');
       final paint = Paint()
-        ..color = isFace ? color.withValues(alpha: 0.75) : color
+        ..color = isFace ? face : (isHand ? hands : body)
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeWidth = isHand ? stroke * 1.2 : (isFace ? stroke * 0.8 : stroke * 2.2);
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true
+        ..strokeWidth = isHand ? stroke * 1.5 : (isFace ? stroke * 0.7 : stroke * 3.2);
       final path = Path();
       for (final l in c.limbs) {
         // The hips are cut off by the frame; drawing them only adds clutter below the torso.
@@ -179,8 +188,8 @@ class PosePainter extends CustomPainter {
           PointMode.points,
           dots,
           Paint()
-            ..color = color
-            ..strokeWidth = stroke * 2.4
+            ..color = hands
+            ..strokeWidth = stroke * 2.6
             ..strokeCap = StrokeCap.round,
         );
       }
@@ -188,5 +197,5 @@ class PosePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(PosePainter old) => old.color != color || old.mirror != mirror || old.controller != controller;
+  bool shouldRepaint(PosePainter old) => old.body != body || old.hands != hands || old.face != face || old.mirror != mirror || old.controller != controller;
 }

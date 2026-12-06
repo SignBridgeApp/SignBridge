@@ -1,11 +1,18 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:signbridge_core/signbridge_core.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'engine.dart';
 import 'pose_view.dart';
+import 'theme.dart';
 import 'translation.dart';
+
+const _suggestions = ['Hello, how are you?', 'What is your name?', 'I want to drink water'];
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -19,6 +26,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   final _speech = SpeechToText();
   final _translation = Translation();
   final _text = TextEditingController();
+  final _focus = FocusNode();
   Timer? _debounce;
 
   SignEngine? _engine;
@@ -27,10 +35,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   bool _speechReady = false;
   bool _listening = false;
   bool _mirror = false;
-  bool _busy = false;
+  String? _busy;
   String? _english;
   String? _message;
-  int? _lastMs;
   int _request = 0;
 
   @override
@@ -49,6 +56,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _debounce?.cancel();
     _pose.dispose();
     _text.dispose();
+    _focus.dispose();
     _translation.dispose();
     super.dispose();
   }
@@ -58,15 +66,15 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   void _onSpeechStatus(String status) {
-    if (status == 'done' || status == 'notListening') {
-      if (mounted && _listening) {
-        setState(() => _listening = false);
-        _sign(_text.text);
-      }
+    if ((status == 'done' || status == 'notListening') && mounted && _listening) {
+      setState(() => _listening = false);
+      _sign(_text.text);
     }
   }
 
   Future<void> _toggleMic() async {
+    HapticFeedback.mediumImpact();
+    _focus.unfocus();
     if (_listening) {
       await _speech.stop();
       return;
@@ -97,31 +105,32 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Future<bool> _ensureLanguage() async {
     if (await _translation.isReady(_language)) return true;
     if (!mounted) return false;
-    final ok = await showDialog<bool>(
+    final ok = await showCupertinoDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text('Download ${_language.name} pack?'),
+      builder: (c) => CupertinoAlertDialog(
+        title: Text('Download ${_language.name}?'),
         content: const Text('A one-time download of about 30 MB lets SignBridge translate this language on your device.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Download')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          CupertinoDialogAction(isDefaultAction: true, onPressed: () => Navigator.pop(c, true), child: const Text('Download')),
         ],
       ),
     );
     if (ok != true) return false;
-    setState(() => _busy = true);
+    setState(() => _busy = 'Downloading ${_language.name}');
     try {
       await _translation.download(_language);
       return true;
-    } catch (e) {
+    } catch (_) {
       _setMessage('Download failed. Check your connection and try again.');
       return false;
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _busy = null);
     }
   }
 
   void _onTextChanged(String value) {
+    setState(() {});
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 500), () => _sign(value));
   }
@@ -138,24 +147,18 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       });
       return;
     }
-    final watch = Stopwatch()..start();
     try {
       var english = text;
       if (_language.mlkit != null) {
-        if (!await _translation.isReady(_language)) {
-          if (!await _ensureLanguage()) return;
-        }
+        if (!await _translation.isReady(_language) && !await _ensureLanguage()) return;
         english = await _translation.toEnglish(_language, text);
       }
       if (request != _request || !mounted) return;
       final plan = engine.plan(english);
-      watch.stop();
-      debugPrint('signbridge: "$text" -> ${plan?.chips.join(' ')} in ${watch.elapsedMilliseconds} ms');
       _pose.load(plan?.animation);
       setState(() {
         _plan = plan;
         _english = _language.mlkit == null ? null : english;
-        _lastMs = watch.elapsedMilliseconds;
         _message = plan == null ? 'Nothing to sign in that sentence.' : null;
       });
     } catch (e) {
@@ -163,20 +166,29 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     }
   }
 
+  void _useSuggestion(String s) {
+    HapticFeedback.selectionClick();
+    _text.text = s;
+    _focus.unfocus();
+    _sign(s);
+  }
+
   Future<void> _pickLanguage() async {
-    final picked = await showModalBottomSheet<SpokenLanguage>(
+    HapticFeedback.selectionClick();
+    final picked = await showCupertinoModalPopup<SpokenLanguage>(
       context: context,
-      showDragHandle: true,
-      builder: (c) => ListView(
-        children: [
+      builder: (c) => CupertinoActionSheet(
+        title: const Text('Spoken language'),
+        message: const Text('What you say or type is translated on your device.'),
+        actions: [
           for (final l in languages)
-            ListTile(
-              title: Text(l.name),
-              selected: l == _language,
-              trailing: l == _language ? const Icon(Icons.check) : null,
-              onTap: () => Navigator.pop(c, l),
+            CupertinoActionSheetAction(
+              isDefaultAction: l == _language,
+              onPressed: () => Navigator.pop(c, l),
+              child: Text(l.name),
             ),
         ],
+        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
       ),
     );
     if (picked != null && picked != _language) {
@@ -187,84 +199,404 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
     final engine = _engine;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('SignBridge'),
-        actions: [
-          TextButton.icon(onPressed: _pickLanguage, icon: const Icon(Icons.translate), label: Text(_language.name)),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: p.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: p.background,
+        resizeToAvoidBottomInset: true,
+        body: SafeArea(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: _focus.unfocus,
+            child: Column(
+              children: [
+                _Header(language: _language.name, onLanguage: _pickLanguage),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    child: _Stage(
+                      engine: engine,
+                      plan: _plan,
+                      controller: _pose,
+                      mirror: _mirror,
+                      busy: _busy,
+                      message: _message,
+                      onMirror: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _mirror = !_mirror);
+                      },
+                    ),
+                  ),
+                ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _plan == null
+                      ? _Suggestions(onTap: _useSuggestion, visible: engine != null && _text.text.isEmpty)
+                      : Column(
+                          children: [
+                            _Transcript(plan: _plan!, controller: _pose, english: _english),
+                            _Playback(controller: _pose),
+                          ],
+                        ),
+                ),
+                _InputBar(
+                  controller: _text,
+                  focus: _focus,
+                  listening: _listening,
+                  enabled: engine != null,
+                  onChanged: _onTextChanged,
+                  onSubmitted: _sign,
+                  onMic: _toggleMic,
+                  onClear: () {
+                    _text.clear();
+                    _sign('');
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.language, required this.onLanguage});
+
+  final String language;
+  final VoidCallback onLanguage;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 16, 4),
+      child: Row(
+        children: [
+          Text('SignBridge', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w700, letterSpacing: -0.8, color: p.label)),
+          const Spacer(),
+          CupertinoButton(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            minimumSize: Size.zero,
+            color: p.fill,
+            borderRadius: BorderRadius.circular(20),
+            onPressed: onLanguage,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(CupertinoIcons.globe, size: 16, color: p.accent),
+                const SizedBox(width: 6),
+                Text(language, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.accent)),
+                const SizedBox(width: 2),
+                Icon(CupertinoIcons.chevron_down, size: 11, color: p.accent),
+              ],
+            ),
+          ),
         ],
       ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: engine == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : Stack(
-                      children: [
-                        PoseView(controller: _pose, lexicon: engine.lexicon, color: scheme.onSurface, mirror: _mirror),
-                        if (_plan == null)
-                          Center(
-                            child: Text(
-                              _message ?? 'Say or type something',
-                              style: TextStyle(color: scheme.onSurfaceVariant),
-                            ),
-                          ),
-                        if (_busy) const Center(child: CircularProgressIndicator()),
-                      ],
-                    ),
+    );
+  }
+}
+
+class _Stage extends StatelessWidget {
+  const _Stage({
+    required this.engine,
+    required this.plan,
+    required this.controller,
+    required this.mirror,
+    required this.busy,
+    required this.message,
+    required this.onMirror,
+  });
+
+  final SignEngine? engine;
+  final SignPlan? plan;
+  final PoseController controller;
+  final bool mirror;
+  final String? busy;
+  final String? message;
+  final VoidCallback onMirror;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final engine = this.engine;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.card,
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: [
+          if (!p.dark) BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 24, offset: const Offset(0, 8)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          if (engine != null)
+            Positioned.fill(
+              child: PoseView(
+                controller: controller,
+                lexicon: engine.lexicon,
+                body: p.label.withValues(alpha: 0.88),
+                hands: p.skin,
+                face: p.secondary,
+                mirror: mirror,
+              ),
             ),
-            if (_plan case final plan?) ...[
-              if (_english != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Text(_english!, style: TextStyle(color: scheme.onSurfaceVariant)),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: plan == null ? 1 : 0,
+                duration: const Duration(milliseconds: 250),
+                child: Center(
+                  child: engine == null
+                      ? const CupertinoActivityIndicator(radius: 14)
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 32),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.sign_language_rounded, size: 72, color: p.tertiary),
+                              const SizedBox(height: 16),
+                              Text(
+                                message ?? 'Say or type something',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: p.secondary),
+                              ),
+                              if (message == null) ...[
+                                const SizedBox(height: 4),
+                                Text('Your words become sign language.',
+                                    style: TextStyle(fontSize: 15, color: p.tertiary)),
+                              ],
+                            ],
+                          ),
+                        ),
                 ),
-              _Chips(controller: _pose, plan: plan),
-              _Controls(
-                controller: _pose,
-                mirror: _mirror,
-                onMirror: () => setState(() => _mirror = !_mirror),
-                milliseconds: _lastMs,
+              ),
+            ),
+          ),
+          if (plan case final plan?)
+            Positioned(top: 14, left: 14, child: _Badges(plan: plan)),
+          if (plan != null)
+            Positioned(
+              top: 6,
+              right: 6,
+              child: CupertinoButton(
+                padding: const EdgeInsets.all(10),
+                minimumSize: Size.zero,
+                onPressed: onMirror,
+                child: Icon(
+                  CupertinoIcons.arrow_left_right_square,
+                  size: 24,
+                  color: mirror ? p.accent : p.secondary,
+                ),
+              ),
+            ),
+          if (busy != null)
+            Positioned(
+              bottom: 16,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: _Pill(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const CupertinoActivityIndicator(radius: 8),
+                      const SizedBox(width: 8),
+                      Text(busy!, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: p.label)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Badges extends StatelessWidget {
+  const _Badges({required this.plan});
+
+  final SignPlan plan;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final types = {for (final s in plan.sentences) s.type};
+    final labels = [
+      if (types.contains(SentenceType.whQuestion) || types.contains(SentenceType.yesNoQuestion)) 'Question',
+      if (plan.sentences.any((s) => s.negated)) 'Negative',
+    ];
+    return Wrap(
+      spacing: 6,
+      children: [
+        for (final l in labels)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: p.accent.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(12)),
+            child: Text(l, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.accent)),
+          ),
+      ],
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          color: p.fill,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+class _Suggestions extends StatelessWidget {
+  const _Suggestions({required this.onTap, required this.visible});
+
+  final ValueChanged<String> onTap;
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    if (!visible) return const SizedBox(height: 8);
+    return SizedBox(
+      height: 56,
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        scrollDirection: Axis.horizontal,
+        itemCount: _suggestions.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (_, i) => CupertinoButton(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          minimumSize: Size.zero,
+          color: p.card,
+          borderRadius: BorderRadius.circular(20),
+          onPressed: () => onTap(_suggestions[i]),
+          child: Text(_suggestions[i], style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.label)),
+        ),
+      ),
+    );
+  }
+}
+
+/// The sentence as text, with the word being signed lit up, like lyrics.
+class _Transcript extends StatelessWidget {
+  const _Transcript({required this.plan, required this.controller, this.english});
+
+  final SignPlan plan;
+  final PoseController controller;
+  final String? english;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final active = plan.chipAt(controller.frame);
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (english != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(english!, style: TextStyle(fontSize: 13, color: p.secondary)),
+                ),
+              Wrap(
+                spacing: 10,
+                runSpacing: 2,
+                children: [
+                  for (var i = 0; i < plan.chips.length; i++)
+                    AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 160),
+                      style: TextStyle(
+                        fontFamily: 'Inter',
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.4,
+                        color: i == active ? p.label : p.tertiary,
+                      ),
+                      child: Text(plan.chips[i]),
+                    ),
+                ],
               ),
             ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _text,
-                      onChanged: _onTextChanged,
-                      onSubmitted: _sign,
-                      textInputAction: TextInputAction.done,
-                      decoration: InputDecoration(
-                        hintText: 'Talk or type',
-                        border: const OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(28))),
-                        suffixIcon: _text.text.isEmpty
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.clear),
-                                onPressed: () {
-                                  _text.clear();
-                                  _sign('');
-                                },
-                              ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  IconButton.filled(
-                    onPressed: engine == null ? null : _toggleMic,
-                    isSelected: _listening,
-                    iconSize: 28,
-                    icon: const Icon(Icons.mic_none),
-                    selectedIcon: const Icon(Icons.stop),
-                    tooltip: _listening ? 'Stop' : 'Speak',
-                  ),
-                ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Playback extends StatelessWidget {
+  const _Playback({required this.controller});
+
+  final PoseController controller;
+
+  static const _speeds = [0.5, 0.75, 1.0, 1.25, 1.5];
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 12, 4),
+        child: Row(
+          children: [
+            CupertinoButton(
+              padding: const EdgeInsets.all(10),
+              minimumSize: Size.zero,
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                controller.playing ? controller.pause() : controller.play();
+              },
+              child: Icon(controller.playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill, size: 24, color: p.label),
+            ),
+            Expanded(
+              child: CupertinoSlider(
+                value: controller.fraction,
+                activeColor: p.accent,
+                onChangeStart: (_) => controller.pause(),
+                onChanged: controller.seek,
+              ),
+            ),
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              minimumSize: Size.zero,
+              color: p.fill,
+              borderRadius: BorderRadius.circular(14),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                final next = _speeds[(_speeds.indexOf(controller.speed) + 1) % _speeds.length];
+                controller.setSpeed(next);
+              },
+              child: Text(
+                '${controller.speed == controller.speed.roundToDouble() ? controller.speed.toInt() : controller.speed}×',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: p.label),
               ),
             ),
           ],
@@ -274,75 +606,89 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 }
 
-class _Chips extends StatelessWidget {
-  const _Chips({required this.controller, required this.plan});
+class _InputBar extends StatelessWidget {
+  const _InputBar({
+    required this.controller,
+    required this.focus,
+    required this.listening,
+    required this.enabled,
+    required this.onChanged,
+    required this.onSubmitted,
+    required this.onMic,
+    required this.onClear,
+  });
 
-  final PoseController controller;
-  final SignPlan plan;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) {
-        final active = plan.chipAt(controller.frame);
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Wrap(
-            spacing: 6,
-            children: [
-              for (var i = 0; i < plan.chips.length; i++)
-                Chip(
-                  label: Text(plan.chips[i]),
-                  visualDensity: VisualDensity.compact,
-                  backgroundColor: i == active ? scheme.primaryContainer : null,
-                  side: i == active ? BorderSide(color: scheme.primary) : null,
-                ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _Controls extends StatelessWidget {
-  const _Controls({required this.controller, required this.mirror, required this.onMirror, this.milliseconds});
-
-  final PoseController controller;
-  final bool mirror;
-  final VoidCallback onMirror;
-  final int? milliseconds;
+  final TextEditingController controller;
+  final FocusNode focus;
+  final bool listening;
+  final bool enabled;
+  final ValueChanged<String> onChanged;
+  final ValueChanged<String> onSubmitted;
+  final VoidCallback onMic;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => Row(
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+      child: Row(
         children: [
-          IconButton(
-            icon: Icon(controller.playing ? Icons.pause : Icons.play_arrow),
-            onPressed: controller.playing ? controller.pause : controller.play,
-          ),
           Expanded(
-            child: Slider(value: controller.fraction, onChanged: (v) {
-              controller.pause();
-              controller.seek(v);
-            }),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  height: 52,
+                  decoration: BoxDecoration(color: p.card, borderRadius: BorderRadius.circular(26)),
+                  child: CupertinoTextField(
+                    controller: controller,
+                    focusNode: focus,
+                    enabled: enabled,
+                    onChanged: onChanged,
+                    onSubmitted: onSubmitted,
+                    textInputAction: TextInputAction.done,
+                    placeholder: listening ? 'Listening…' : 'Type or tap the mic',
+                    placeholderStyle: TextStyle(fontSize: 17, color: p.tertiary),
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 17, color: p.label),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    decoration: null,
+                    cursorColor: p.accent,
+                    suffix: controller.text.isEmpty
+                        ? null
+                        : CupertinoButton(
+                            padding: const EdgeInsets.only(right: 14),
+                            minimumSize: Size.zero,
+                            onPressed: onClear,
+                            child: Icon(CupertinoIcons.xmark_circle_fill, size: 20, color: p.tertiary),
+                          ),
+                  ),
+                ),
+              ),
+            ),
           ),
-          PopupMenuButton<double>(
-            tooltip: 'Speed',
-            initialValue: controller.speed,
-            onSelected: controller.setSpeed,
-            itemBuilder: (_) => [for (final s in const [0.5, 0.75, 1.0, 1.25, 1.5]) PopupMenuItem(value: s, child: Text('${s}x'))],
-            child: Padding(padding: const EdgeInsets.all(8), child: Text('${controller.speed}x')),
-          ),
-          IconButton(
-            icon: const Icon(Icons.flip),
-            isSelected: mirror,
-            tooltip: 'Mirror',
-            onPressed: onMirror,
+          const SizedBox(width: 12),
+          GestureDetector(
+            onTap: enabled ? onMic : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: listening ? p.red : p.accent,
+                boxShadow: [
+                  BoxShadow(
+                    color: (listening ? p.red : p.accent).withValues(alpha: 0.35),
+                    blurRadius: listening ? 22 : 12,
+                    spreadRadius: listening ? 4 : 0,
+                  ),
+                ],
+              ),
+              child: Icon(listening ? CupertinoIcons.stop_fill : CupertinoIcons.mic_fill, color: Colors.white, size: 24),
+            ),
           ),
         ],
       ),
