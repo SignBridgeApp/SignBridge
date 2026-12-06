@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Downloads the int8 SignWriting ONNX models (74 MB) into packages/signwriting_mt/assets and verifies them.
+# Downloads the int8 SignWriting ONNX models (74 MB) into packages/signwriting_mt/assets and verifies them. Only the
+# engine test needs this: the app downloads the same files itself, from Settings.
 #
 # The files are not in git. They are attached to a release of this repository (default tag: models-v1) and can be
 # rebuilt from upstream with tools/signwriting_export (see packages/signwriting_mt/README.md).

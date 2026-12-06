@@ -20,16 +20,15 @@ as pictures. v2 has no server at all.
 | Translation | unofficial Google Translate scraper | ML Kit on-device translation (about 30 MB per language, downloaded on first use) |
 | English to ASL | neural gloss model on a server | tagger plus grammar rules in Dart ([`packages/signbridge_core`](packages/signbridge_core)) |
 | Signer | server-rendered PNG animation | live `CustomPainter` animation from a 22 MB pose lexicon, with joins and smoothing |
-| SignWriting | MXNet model on a server | upstream Sockeye model as int8 ONNX, 74 MB, runs in a background isolate ([`packages/signwriting_mt`](packages/signwriting_mt)) |
+| SignWriting | MXNet model on a server | optional: upstream Sockeye model as int8 ONNX, a 74 MB download from Settings, runs in a background isolate ([`packages/signwriting_mt`](packages/signwriting_mt)) |
 | Platforms | Android | Android and iOS 15.5+ |
-| UI | | rebuilt, light and dark mode, word-by-word highlighting, speed and mirror controls |
+| UI | | rebuilt, light and dark mode, word-by-word highlighting, speed and mirror controls, Settings sheet |
 
 ## How to use
 
 ```bash
 git clone https://github.com/SignBridgeApp/SignBridge
 cd SignBridge
-scripts/fetch_signwriting_models.sh   # the two 74 MB ONNX files are not in git (see below)
 flutter pub get
 flutter run
 ```
@@ -48,23 +47,27 @@ Requires Flutter 3.35 or newer.
   `STRIP_STYLE = non-global` on the Runner target, which is set, so ONNX Runtime's symbols survive release archiving),
   and the first-run language pack download.
 
-### Models
+### SignWriting models (optional download)
 
-The SignWriting model files are attached to a release of this repository (tag `models-v1`) instead of being committed:
-`scripts/fetch_signwriting_models.sh` downloads and verifies them. To build them yourself from the upstream Hugging Face
-model, see [`packages/signwriting_mt/README.md`](packages/signwriting_mt/README.md). To publish them:
+SignWriting is off until the user turns it on: **Settings > Download SignWriting** fetches two files (74 MB) from a
+release of this repository (tag `models-v1`), checks their SHA-256 and keeps them in the app's cache folder. The switch
+in Settings turns it on and off, and *Delete download* frees the space. Without it the app is about 74 MB smaller and
+everything else works. The files are not committed to git. To publish them:
 
 ```bash
 gh release create models-v1 packages/signwriting_mt/assets/encoder.onnx packages/signwriting_mt/assets/decoder.onnx \
   -R SignBridgeApp/SignBridge --title "SignWriting models" --notes "int8 ONNX export of sign/sockeye-text-to-factored-signwriting"
 ```
 
+To rebuild them from the upstream Hugging Face model, see [`packages/signwriting_mt/README.md`](packages/signwriting_mt/README.md).
+`scripts/fetch_signwriting_models.sh` puts them in `packages/signwriting_mt/assets/` for the engine test. To test the
+download against a local server, build with `--dart-define=SIGNBRIDGE_MODELS_URL=http://10.0.2.2:8000` (profile and debug
+builds allow plain HTTP).
+
 ### Releases
 
-The **New Release** workflow builds per-ABI APKs, an App Bundle and an unsigned iOS build, and attaches them to a
-GitHub release tagged from `pubspec.yaml`. Add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
-`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets to sign with your own key; locally, put the same values in
-`android/key.properties`. Without them the release falls back to the debug key, as v1 did.
+The **New Release** workflow builds per-ABI APKs and an unsigned iOS build, and attaches them to a GitHub release
+tagged from `pubspec.yaml`. Android builds are signed with the debug key, as in v1, which is fine for sideloading.
 
 **App ID.** v2 is `io.github.signbridgeapp.signbridge`. v1 used the placeholder `com.example.signbridge`, which Google
 Play and the App Store do not accept, so v2 installs next to v1 instead of updating it.
@@ -73,7 +76,7 @@ Play and the App Store do not accept, so v2 installs next to v1 instead of updat
 
 ```
 speech_to_text ──► ML Kit translation (to English) ──► POS tagger + AslGlosser ──► lexicon lookup ──► Stitcher ──► PoseView
-                                                                        └──► signwriting_mt (ONNX, background isolate) ──► SignWritingStrip
+                                                                        └──► signwriting_mt (optional download, ONNX, background isolate) ──► SignWritingStrip
 ```
 
 | Path | What |
@@ -125,7 +128,7 @@ signer should write independent checks.
 - The glosser does not parse. Deeply nested sentences keep English order, verbs are not inflected, and words outside the
   2,000-sign lexicon are fingerspelled.
 - Face expressions that mark questions and negation are labelled but not animated: signs come from isolated clips.
-- Release APKs are about 140 MB (the models and lexicon are most of it).
+- The APK is mostly the pose lexicon (22 MB) and the ONNX Runtime libraries; SignWriting adds 74 MB only if downloaded.
 - The int8 SignWriting model scores 0.90 similarity against the original fp32 output on 30 sentences.
 - Indian Sign Language is not supported yet; output is ASL for every input language.
 

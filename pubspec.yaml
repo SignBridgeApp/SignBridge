@@ -23,6 +23,7 @@ dependencies:
     path: packages/signbridge_core
   signwriting_mt:
     path: packages/signwriting_mt
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

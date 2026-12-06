@@ -9,7 +9,7 @@ import 'package:signwriting_mt/signwriting_mt.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import 'engine.dart';
-import 'main.dart' show themeMode;
+import 'settings.dart';
 import 'signwriting.dart';
 import 'pose_view.dart';
 import 'theme.dart';
@@ -33,7 +33,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Timer? _debounce;
 
   SignEngine? _engine;
-  SignWritingService? _signWriting;
+  final _signWriting = SignWritingManager();
   String? _fsw;
   String _englishText = '';
   bool _fswBusy = false;
@@ -53,14 +53,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     SignEngine.load().then((e) {
       if (mounted) setState(() => _engine = e);
     });
-    SignWritingService.load().then((s) {
-      if (mounted) {
-        setState(() => _signWriting = s);
-        if (_plan != null) _writeSigns(_englishText, _request);
-      } else {
-        s?.dispose();
-      }
-    });
+    _signWriting.addListener(_onSignWriting);
+    _signWriting.init();
   }
 
   @override
@@ -70,7 +64,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _text.dispose();
     _focus.dispose();
     _translation.dispose();
-    _signWriting?.dispose();
+    _signWriting.removeListener(_onSignWriting);
+    _signWriting.dispose();
     super.dispose();
   }
 
@@ -191,9 +186,25 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     }
   }
 
+  SignWritingService? _swService;
+
+  /// Turned on, off, downloaded or deleted in Settings. Download progress ticks are ignored here.
+  void _onSignWriting() {
+    final service = _signWriting.service;
+    if (identical(service, _swService)) return;
+    _swService = service;
+    setState(() {
+      if (service == null) {
+        _fsw = null;
+        _fswBusy = false;
+      }
+    });
+    if (service != null && _plan != null) _writeSigns(_englishText, _request);
+  }
+
   /// SignWriting follows the animation: it runs on its own isolate and never delays it.
   Future<void> _writeSigns(String english, int request) async {
-    final service = _signWriting;
+    final service = _signWriting.service;
     if (service == null) return;
     setState(() => _fswBusy = true);
     final watch = Stopwatch()..start();
@@ -215,28 +226,18 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     _sign(s);
   }
 
-  Future<void> _pickLanguage() async {
+  void _openSettings() {
     HapticFeedback.selectionClick();
-    final picked = await showCupertinoModalPopup<SpokenLanguage>(
-      context: context,
-      builder: (c) => CupertinoActionSheet(
-        title: const Text('Spoken language'),
-        message: const Text('What you say or type is translated on your device.'),
-        actions: [
-          for (final l in languages)
-            CupertinoActionSheetAction(
-              isDefaultAction: l == _language,
-              onPressed: () => Navigator.pop(c, l),
-              child: Text(l.name),
-            ),
-        ],
-        cancelButton: CupertinoActionSheetAction(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-      ),
+    _focus.unfocus();
+    SettingsSheet.show(
+      context,
+      language: _language,
+      signWriting: _signWriting,
+      onLanguage: (l) {
+        setState(() => _language = l);
+        if (_text.text.isNotEmpty) _sign(_text.text);
+      },
     );
-    if (picked != null && picked != _language) {
-      setState(() => _language = picked);
-      if (_text.text.isNotEmpty) _sign(_text.text);
-    }
   }
 
   @override
@@ -254,7 +255,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
             onTap: _focus.unfocus,
             child: Column(
               children: [
-                _Header(language: _language.name, onLanguage: _pickLanguage),
+                _Header(onSettings: _openSettings),
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
@@ -281,7 +282,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                       : Column(
                           children: [
                             _Transcript(plan: _plan!, controller: _pose, english: _english),
-                            if (_signWriting != null) _SignWritingCard(fsw: _fsw, busy: _fswBusy),
+                            if (_signWriting.service != null) _SignWritingCard(fsw: _fsw, busy: _fswBusy),
                           ],
                         ),
                 ),
@@ -308,60 +309,23 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.language, required this.onLanguage});
+  const _Header({required this.onSettings});
 
-  final String language;
-  final VoidCallback onLanguage;
+  final VoidCallback onSettings;
 
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 16, 4),
+      padding: const EdgeInsets.fromLTRB(20, 4, 12, 0),
       child: Row(
         children: [
           const Spacer(),
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: themeMode,
-            builder: (context, mode, _) => CupertinoButton(
-              padding: const EdgeInsets.all(8),
-              minimumSize: Size.zero,
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                themeMode.value = switch (mode) {
-                  ThemeMode.system => ThemeMode.light,
-                  ThemeMode.light => ThemeMode.dark,
-                  ThemeMode.dark => ThemeMode.system,
-                };
-              },
-              child: Icon(
-                switch (mode) {
-                  ThemeMode.system => CupertinoIcons.circle_lefthalf_fill,
-                  ThemeMode.light => CupertinoIcons.sun_max_fill,
-                  ThemeMode.dark => CupertinoIcons.moon_fill,
-                },
-                size: 22,
-                color: p.accent,
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
           CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.all(10),
             minimumSize: Size.zero,
-            color: p.fill,
-            borderRadius: BorderRadius.circular(20),
-            onPressed: onLanguage,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(CupertinoIcons.globe, size: 16, color: p.accent),
-                const SizedBox(width: 6),
-                Text(language, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.accent)),
-                const SizedBox(width: 2),
-                Icon(CupertinoIcons.chevron_down, size: 11, color: p.accent),
-              ],
-            ),
+            onPressed: onSettings,
+            child: Icon(CupertinoIcons.gear, size: 24, color: p.accent),
           ),
         ],
       ),

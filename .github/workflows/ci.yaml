@@ -20,7 +20,7 @@ jobs:
           cache: true
 
       - name: Fetch SignWriting models
-        # Needs the models-v1 release asset; without it only the model-free tests run.
+        # Only for the engine test below; the app downloads the models at runtime. Needs the models-v1 release asset.
         continue-on-error: true
         run: scripts/fetch_signwriting_models.sh
 
@@ -60,8 +60,5 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - name: Fetch SignWriting models
-        continue-on-error: true
-        run: scripts/fetch_signwriting_models.sh
       - run: flutter pub get
       - run: flutter build ios --release --no-codesign

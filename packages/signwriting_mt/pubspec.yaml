@@ -20,8 +20,6 @@ dev_dependencies:
 
 flutter:
   assets:
-    - assets/encoder.onnx
-    - assets/decoder.onnx
     - assets/vocab_src.json
     - assets/vocab_trg.json
     - assets/cl100k_base.tiktoken.gz

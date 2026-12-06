@@ -6,9 +6,11 @@ Transformer (6+6 layers, d=512, 70M parameters) through ONNX Runtime, with a pur
 Sockeye-compatible beam search. No server.
 
 ```dart
+// The two ONNX files are not bundled (74 MB): download them and pass their paths. Vocabularies are assets.
 final translator = await SignWritingTranslator.load(
   readAsset: (name) async => (await rootBundle.load('packages/signwriting_mt/assets/$name')).buffer.asUint8List(),
-  cacheDirectory: '${(await getApplicationSupportDirectory()).path}/signwriting',
+  encoderPath: '$dir/encoder.onnx',
+  decoderPath: '$dir/decoder.onnx',
 );
 final fsw = await translator.translate('What is your name?'); // M500x500S17911502x550...
 // SignWritingStrip(fsw: fsw, lineColor: ..., fillColor: ..., height: 88)

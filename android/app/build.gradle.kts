@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -30,26 +28,10 @@ android {
         versionName = flutter.versionName
     }
 
-    // Release signing: create android/key.properties (storeFile, storePassword, keyAlias, keyPassword) to sign with
-    // your own key. Without it the release build falls back to the debug key, as v1 did, so `flutter run --release` works.
-    val keyProperties = Properties().apply {
-        val file = rootProject.file("key.properties")
-        if (file.exists()) file.inputStream().use { load(it) }
-    }
-    signingConfigs {
-        if (keyProperties.isNotEmpty()) {
-            create("release") {
-                storeFile = file(keyProperties.getProperty("storeFile"))
-                storePassword = keyProperties.getProperty("storePassword")
-                keyAlias = keyProperties.getProperty("keyAlias")
-                keyPassword = keyProperties.getProperty("keyPassword")
-            }
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig = if (keyProperties.isNotEmpty()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            // Sideloaded builds: signed with the debug key, as in v1.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

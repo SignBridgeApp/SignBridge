@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -9,8 +8,7 @@ import 'ort_backend.dart';
 import 'tiktoken.dart';
 import 'vocab.dart';
 
-/// Reads a packaged file by name (`encoder.onnx`, `decoder.onnx`, `vocab_src.json`, `vocab_trg.json`,
-/// `cl100k_base.tiktoken.gz`). In a Flutter app this is `rootBundle.load('packages/signwriting_mt/assets/$name')`.
+/// Reads a packaged file by name (`vocab_src.json`, `vocab_trg.json`, `cl100k_base.tiktoken.gz`). In a Flutter app this is `rootBundle.load('packages/signwriting_mt/assets/$name')`.
 typedef AssetReader = Future<Uint8List> Function(String name);
 
 /// On-device English to SignWriting (FSW). All work runs on a background isolate so the UI never blocks.
@@ -23,21 +21,16 @@ class SignWritingTranslator {
   int _nextId = 0;
   late final ReceivePort _replies;
 
-  /// [cacheDirectory] receives a copy of the two ONNX files (ONNX Runtime loads models from disk).
-  static Future<SignWritingTranslator> load({required AssetReader readAsset, required String cacheDirectory}) async {
-    final dir = Directory(cacheDirectory)..createSync(recursive: true);
-    final paths = <String>[];
-    for (final name in ['encoder.onnx', 'decoder.onnx']) {
-      final bytes = await readAsset(name);
-      final file = File('${dir.path}/$name');
-      if (!file.existsSync() || file.lengthSync() != bytes.length) {
-        await file.writeAsBytes(bytes, flush: true);
-      }
-      paths.add(file.path);
-    }
+  /// [encoderPath] and [decoderPath] are the two ONNX files on disk (ONNX Runtime loads models from files, so they
+  /// are not bundled as assets: apps download them on demand). [readAsset] supplies the small packaged files.
+  static Future<SignWritingTranslator> load({
+    required AssetReader readAsset,
+    required String encoderPath,
+    required String decoderPath,
+  }) async {
     final init = _Init(
-      encoderPath: paths[0],
-      decoderPath: paths[1],
+      encoderPath: encoderPath,
+      decoderPath: decoderPath,
       sourceVocab: await readAsset('vocab_src.json'),
       targetVocab: await readAsset('vocab_trg.json'),
       ranks: await readAsset('cl100k_base.tiktoken.gz'),
