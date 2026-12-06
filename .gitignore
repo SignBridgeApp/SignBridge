@@ -1,0 +1,12 @@
+ref/
+data/
+.venv/
+__pycache__/
+*.pyc
+.dart_tool/
+build/
+app/build/
+app/.dart_tool/
+tools/.venv/
+.idea/
+*.iml
