@@ -19,7 +19,7 @@ import numpy as np
 import scipy.signal
 
 ROOT = Path(__file__).resolve().parent.parent
-LEX = ROOT / "app" / "assets" / "lexicon"
+LEX = ROOT / "assets" / "lexicon"
 
 FPS = 30
 BUTTER_B, BUTTER_A = scipy.signal.butter(4, 6.0 / (FPS / 2), btype="low")

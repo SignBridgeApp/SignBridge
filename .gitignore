@@ -49,10 +49,13 @@ data/
 .venv/
 __pycache__/
 build/
-app/build/
-app/.dart_tool/
 tools/.venv/
 tools/**/.venv/
 tools/signwriting_export/onnx*/
-app/android/app/src/*/jniLibs/
+android/app/src/*/jniLibs/
 packages/signwriting_mt/assets/*.onnx
+
+# from the v2 app project
+.build/
+.swiftpm/
+/coverage/

@@ -2,44 +2,62 @@ name: signbridge
 description: Effortless Real-Time Sign Language Production
 
 publish_to: "none"
-version: 1.1.0+1
+
+# Release workflow reads the x.y.z part for the tag; the number after + is the Android versionCode / iOS build number.
+version: 2.0.0+2
 
 environment:
-  sdk: ">=3.2.0 <4.0.0"
+  sdk: ^3.9.0
 
 dependencies:
   flutter:
     sdk: flutter
 
-  cupertino_icons: ^1.0.2
-  avatar_glow: ^3.0.1
-  sliding_up_panel: ^2.0.0+1
-  http: ^1.2.1
-  speech_to_text: ^6.6.0
-  translator: ^1.0.0
-  google_fonts: 6.1.0
-  provider: ^6.1.2
-  flutter_advanced_switch: ^3.1.0
-  # signwriting_flutter: ^1.0.1
+  cupertino_icons: ^1.0.8
+  speech_to_text: ^7.4.0
+  google_mlkit_translation: ^0.14.0
+  shared_preferences: ^2.5.5
+  path_provider: ^2.1.5
+
+  signbridge_core:
+    path: packages/signbridge_core
+  signwriting_mt:
+    path: packages/signwriting_mt
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
-
-  flutter_lints: ^2.0.0
-  flutter_launcher_icons: ^0.13.1
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
 
+  assets:
+    - assets/logo.png
+    - assets/logo_mark.png
+    - assets/lexicon/
+    - assets/lemmas.json
+    - assets/pos_tagger.json.gz
+
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+
+# Regenerate with: dart run flutter_launcher_icons
+# signbridge.png is the logo on the SignBridge silver. v1 built the iOS icon from the transparent logo, which came out
+# as a solid black square; the opaque artwork is used for iOS and for Android's pre-adaptive icon instead.
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/logo.png"
+  image_path: "assets/signbridge.png"
   remove_alpha_ios: true
-  adaptive_icon_background: "#FFE0E7F1"
-  adaptive_icon_foreground: "assets/logo.png"
-  min_sdk_android: 21 # android min sdk min:16, default 21
+  adaptive_icon_background: "#E0E7F1"
+  adaptive_icon_foreground: "assets/icon_foreground.png"
+  min_sdk_android: 24
   web:
     generate: false
   windows:

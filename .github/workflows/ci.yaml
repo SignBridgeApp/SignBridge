@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, v2]
+  pull_request:
+
+env:
+  FLUTTER_VERSION: "3.35.2"
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Fetch SignWriting models
+        # Needs the models-v1 release asset; without it only the model-free tests run.
+        continue-on-error: true
+        run: scripts/fetch_signwriting_models.sh
+
+      - name: App
+        run: |
+          flutter pub get
+          flutter analyze
+
+      - name: signbridge_core (lexicon, stitcher, glosser, POS tagger)
+        working-directory: packages/signbridge_core
+        run: |
+          dart pub get
+          dart analyze
+          dart test
+
+      - name: signwriting_mt (tokenizer, FSW, beam search)
+        working-directory: packages/signwriting_mt
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test test/tokenizer_test.dart test/fsw_test.dart
+
+      - name: signwriting_mt engine test (ONNX Runtime on Linux)
+        if: hashFiles('packages/signwriting_mt/assets/encoder.onnx') != ''
+        working-directory: packages/signwriting_mt
+        run: |
+          lib="$(dirname "$(find "$HOME/.pub-cache" -name 'libonnxruntime.so.*' | head -1)")"
+          LD_LIBRARY_PATH="$lib" flutter test test/engine_test.dart
+
+  ios-build:
+    # Compiles the iOS app unsigned. Catches Podfile, deployment-target and plugin problems that Linux cannot.
+    runs-on: macos-14
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Fetch SignWriting models
+        continue-on-error: true
+        run: scripts/fetch_signwriting_models.sh
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign

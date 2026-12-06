@@ -6,7 +6,7 @@ import 'package:signbridge_core/src/tagger.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final tagger = PosTagger.fromGzip(Uint8List.fromList(File('../../app/assets/pos_tagger.json.gz').readAsBytesSync()));
+  final tagger = PosTagger.fromGzip(Uint8List.fromList(File('../../assets/pos_tagger.json.gz').readAsBytesSync()));
   final fixtures = jsonDecode(File('test/fixtures/tags.json').readAsStringSync()) as List;
 
   var tokens = 0, same = 0;

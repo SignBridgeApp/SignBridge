@@ -1,42 +1,141 @@
-# SignBridge v2
+# SignBridge
 
-Speech or text to ASL animation, fully on device. Plan: `SignBridge-v2-PLAN.md` (section 2b).
+Flutter Mobile Application for Effortless Real-Time Sign Language Production
+
+<p>
+  <img src="docs/screenshot-dark.png" alt="SignBridge in dark mode" width="260"/>
+  <img src="docs/screenshot-light.png" alt="SignBridge in light mode" width="260"/>
+</p>
+
+Say or type a sentence, in any of 19 languages, and SignBridge signs it: an animated signer plus the SignWriting
+for it, highlighted word by word. **Version 2 runs entirely on the device.** v1 sent every sentence through five
+server calls (translate, text to gloss, gloss to pose, gloss to SignWriting, SignWriting to image) and drew the result
+as pictures. v2 has no server at all.
+
+## What's new in v2
+
+| | v1 | v2 |
+|---|---|---|
+| Where it runs | Hugging Face Space, 5 requests per sentence | On the phone; the only network use is a one-time ML Kit language pack download |
+| Translation | unofficial Google Translate scraper | ML Kit on-device translation (about 30 MB per language, downloaded on first use) |
+| English to ASL | neural gloss model on a server | tagger plus grammar rules in Dart ([`packages/signbridge_core`](packages/signbridge_core)) |
+| Signer | server-rendered PNG animation | live `CustomPainter` animation from a 22 MB pose lexicon, with joins and smoothing |
+| SignWriting | MXNet model on a server | upstream Sockeye model as int8 ONNX, 74 MB, runs in a background isolate ([`packages/signwriting_mt`](packages/signwriting_mt)) |
+| Platforms | Android | Android and iOS 15.5+ |
+| UI | | rebuilt, light and dark mode, word-by-word highlighting, speed and mirror controls |
+
+## How to use
+
+```bash
+git clone https://github.com/SignBridgeApp/SignBridge
+cd SignBridge
+scripts/fetch_signwriting_models.sh   # the two 74 MB ONNX files are not in git (see below)
+flutter pub get
+flutter run
+```
+
+Requires Flutter 3.35 or newer.
+
+### Platforms
+
+- **Android** (API 24+). Release builds target arm64-v8a and armeabi-v7a: the ONNX Runtime plugin ships ARM libraries
+  only. To run on an x86_64 emulator, copy the x86_64 `libonnxruntime.so` (1.15.1, from
+  `com.microsoft.onnxruntime:onnxruntime-android` on Maven Central) into `android/app/src/{debug,profile}/jniLibs/x86_64/`;
+  that folder is git-ignored.
+- **iOS 15.5+** (ML Kit's minimum). The Xcode project, `Podfile`, permission strings and launch screen are set up, and
+  CI builds it unsigned on a macOS runner, but it has not been run on an iOS device yet. Things worth checking first
+  on a real device: the microphone and speech-recognition prompts, the SignWriting card (it needs
+  `STRIP_STYLE = non-global` on the Runner target, which is set, so ONNX Runtime's symbols survive release archiving),
+  and the first-run language pack download.
+
+### Models
+
+The SignWriting model files are attached to a release of this repository (tag `models-v1`) instead of being committed:
+`scripts/fetch_signwriting_models.sh` downloads and verifies them. To build them yourself from the upstream Hugging Face
+model, see [`packages/signwriting_mt/README.md`](packages/signwriting_mt/README.md). To publish them:
+
+```bash
+gh release create models-v1 packages/signwriting_mt/assets/encoder.onnx packages/signwriting_mt/assets/decoder.onnx \
+  -R SignBridgeApp/SignBridge --title "SignWriting models" --notes "int8 ONNX export of sign/sockeye-text-to-factored-signwriting"
+```
+
+### Releases
+
+The **New Release** workflow builds per-ABI APKs, an App Bundle and an unsigned iOS build, and attaches them to a
+GitHub release tagged from `pubspec.yaml`. Add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` secrets to sign with your own key; locally, put the same values in
+`android/key.properties`. Without them the release falls back to the debug key, as v1 did.
+
+**App ID.** v2 is `io.github.signbridgeapp.signbridge`. v1 used the placeholder `com.example.signbridge`, which Google
+Play and the App Store do not accept, so v2 installs next to v1 instead of updating it.
+
+## Architecture
 
 ```
-speech_to_text -> ML Kit translation (to English) -> POS tagger + AslGlosser -> lexicon lookup -> Stitcher -> PoseView (CustomPainter)
-                                              \-> signwriting_mt (ONNX, background isolate) -> FSW -> SignWritingStrip
+speech_to_text ──► ML Kit translation (to English) ──► POS tagger + AslGlosser ──► lexicon lookup ──► Stitcher ──► PoseView
+                                                                        └──► signwriting_mt (ONNX, background isolate) ──► SignWritingStrip
 ```
 
 | Path | What |
 |---|---|
-| `tools/` | Python (uv). `build_lexicon.py` packs the WLASL poses + ASL fingerspelling into `lexicon.bin`; `build_lemmas.py` exports the lemma table; `reference_stitch.py` is the numpy reference the Dart stitcher is tested against |
-| `packages/signbridge_core/` | Pure Dart: lexicon reader, English to ASL glosser, sign stitcher. `dart test` |
-| `packages/signwriting_mt/` | On-device English to SignWriting: Sockeye Transformer as int8 ONNX, Dart tokenizer and beam search, renderer. See its README |
-| `app/` | Flutter app (Android). `flutter test integration_test -d <device>` benchmarks the pipeline on device |
-| `ref/`, `data/` | Upstream clones and the v1 model release (git-ignored) |
+| `lib/` | the app: engine, home screen, pose painter, translation |
+| `packages/signbridge_core/` | pure Dart: lexicon reader, English to ASL glosser, POS tagger, sign stitcher |
+| `packages/signwriting_mt/` | on-device English to SignWriting: tokenizer, beam search, ONNX backend, renderer |
+| `tools/` | Python: builds the lexicon, lemma table and tagger weights; exports the SignWriting model |
+| `assets/` | logo, pose lexicon (22 MB), lemma table, tagger weights, Inter font |
+| `android/`, `ios/` | platform projects |
 
-## Rebuild the data
+### How the signing works
+
+- **Lexicon.** 2,000 WLASL signs plus ASL fingerspelling, pre-processed once in Python (reduced holistic landmarks,
+  normalised, trimmed, int16 delta coding): 438 MB of poses become 22 MB, with under 0.11 px of quantisation error at
+  512 px.
+- **Grammar.** A port of NLTK's perceptron tagger feeds rules for clause order (if/when/before clauses first),
+  auxiliaries and modals, perfect aspect, relative clauses, passives, comparatives, numbers, time-first and WH-last.
+- **Stitching.** Signs are joined at the closest matching frames with velocity-matched curves and low-pass filtering;
+  a Python reference and the Dart implementation agree to 1e-3.
+- **SignWriting.** Upstream's beam search is reproduced exactly: with the fp32 graphs the Dart port matches Sockeye on
+  30 of 30 test sentences.
+
+### Rebuilding the data
 
 ```bash
 cd tools
-uv run build_lexicon.py          # needs data/gloss2pose (release v0.0 of SignBridgeApp/models) and ref/spoken-to-signed-translation
+uv run build_lexicon.py              # needs data/gloss2pose (SignBridgeApp/models release v0.0) and ref/spoken-to-signed-translation
 uv run build_lemmas.py
-uv run reference_stitch.py       # regenerates packages/signbridge_core/test/fixtures/stitch.json
-cd ../packages/signbridge_core && dart test
+uv run glosser_data/export_tagger.py
+uv run reference_stitch.py           # regenerates the stitcher test fixtures
 ```
 
-## Measured
+## Testing
 
-- Lexicon: 2,026 signs (2,000 WLASL + 26 letters), 178 points incl. face contours, **22.4 MB** (raw poses 438 MB). Worst int16 quantisation error 0.10 px at 512 px.
-- Dart stitcher matches the Python reference within 1e-3 on 5 sentences, including frame counts and visibility.
-- Text to animation on an x86 emulator, debug build: 3 to 41 ms cold, at most 3 ms warm; engine load 93 ms.
+```bash
+flutter analyze
+(cd packages/signbridge_core && dart test)
+(cd packages/signwriting_mt && flutter test test/tokenizer_test.dart test/fsw_test.dart)
+flutter test integration_test -d <device>      # times the pipeline on a device
+```
 
-- SignWriting on device: 74 MB of int8 models, 162 MB RAM, 115 ms per sentence at beam 5 on the emulator; 0.90 similarity to upstream's fp32 beam 5, and the Dart port matches Sockeye exactly on the fp32 graphs (30/30).
-- English to ASL grammar: a Dart port of NLTK's averaged-perceptron POS tagger (1.2 MB, 210/210 tags identical to NLTK on the parity set) drives the rules. They handle clause order (if/when/before/after/unless clauses come first, "although" becomes "but"), auxiliaries and perfect aspect (`finish`), modals (would to will, could to can), relative clauses and "that", passives (agent, verb, patient), comparatives (`tall more`), time-first, WH-last, spoken numbers, and an earlier-time marker for a simple past with no time word. Lowercase input (typical speech output) gives the same result on 54 of 55 test sentences. 0.11 ms per sentence, 279 ms to load on the emulator.
-- 159-sentence golden file (`packages/signbridge_core/test/golden.tsv`): rows 1-40 were hand-written first, the rest are reviewed glosser output, so it guards against regressions rather than proving accuracy.
+`packages/signbridge_core/test/golden.tsv` holds 159 sentences with expected glosses. The first 40 were written by
+hand; the rest are reviewed output of the glosser, so the file guards against regressions but does not prove accuracy. A
+signer should write independent checks.
 
-## Not done yet
+## Limits
 
-Grammar limits: no full parse, so deeply nested sentences keep English order; verbs are not inflected (no directional signs); words outside the 2,000-sign lexicon are fingerspelled. The tagger weights come from NLTK's pretrained model (trained on Wall Street Journal text); check its licence before shipping commercially.
+- The glosser does not parse. Deeply nested sentences keep English order, verbs are not inflected, and words outside the
+  2,000-sign lexicon are fingerspelled.
+- Face expressions that mark questions and negation are labelled but not animated: signs come from isolated clips.
+- Release APKs are about 140 MB (the models and lexicon are most of it).
+- The int8 SignWriting model scores 0.90 similarity against the original fp32 output on 30 sentences.
+- Indian Sign Language is not supported yet; output is ASL for every input language.
 
-Indian Sign Language, a golden set written independently of the rules (ideally by a signer), a real-device run (the emulator is x86_64; the plugin's ARM libraries are untested), and a release build with ABI splits (the profile APK is 259 MB because it carries three ABIs).
+## Credits and licences
+
+- Sign clips: WLASL (Li et al., 2020), reached through the v1 `gloss2pose` release. Check WLASL's data terms before
+  redistributing the poses or shipping commercially.
+- ASL fingerspelling poses, the rule-based glosser ideas and the pose tooling: [`sign-language-processing`](https://github.com/sign-language-processing)
+  (`spoken-to-signed-translation`, `pose`, `signwriting`, `signwriting-translation`).
+- SignWriting model: `sign/sockeye-text-to-factored-signwriting` on Hugging Face (Sockeye). Check the model card's licence.
+- POS tagger weights: NLTK's pretrained averaged perceptron tagger (trained on Wall Street Journal text).
+- Fonts: Inter and the Sutton SignWriting fonts, both under the SIL Open Font License 1.1.
+- ONNX Runtime (MIT) through the [`onnxruntime`](https://pub.dev/packages/onnxruntime) plugin; Google ML Kit for translation.

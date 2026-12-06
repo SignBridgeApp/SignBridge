@@ -1,7 +1,7 @@
 """Export NLTK's averaged-perceptron POS tagger (Penn Treebank tags) for the Dart glosser.
 
 Weights are rounded and tiny ones dropped; agreement with the original tagger is measured on the NLTK treebank
-sample. Output: app/assets/pos_tagger.json.gz (classes, tagdict, sparse weights).
+sample. Output: assets/pos_tagger.json.gz (classes, tagdict, sparse weights).
 
 Usage: uv run glosser_data/export_tagger.py [--min-weight 0.05] [--decimals 2]
 """
@@ -15,7 +15,7 @@ from nltk.corpus import treebank
 from nltk.tag.perceptron import PerceptronTagger
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "app" / "assets" / "pos_tagger.json.gz"
+OUT = ROOT / "assets" / "pos_tagger.json.gz"
 
 
 def main():

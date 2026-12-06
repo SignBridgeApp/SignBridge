@@ -5,7 +5,7 @@ import 'package:signbridge_core/signbridge_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final lexDir = Directory('../../app/assets/lexicon');
+  final lexDir = Directory('../../assets/lexicon');
   final lexicon = Lexicon(
     File('${lexDir.path}/lexicon.bin').readAsBytesSync(),
     File('${lexDir.path}/lexicon.json').readAsStringSync(),

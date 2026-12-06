@@ -4,114 +4,135 @@ on:
   workflow_dispatch:
 
 env:
-  FLUTTER_VERSION: "3.19.5"
+  FLUTTER_VERSION: "3.35.2"
   APP_NAME: "SignBridge"
 
 jobs:
-  build_and_release:
+  android:
     runs-on: ubuntu-22.04
-
+    outputs:
+      version: ${{ steps.get_version.outputs.version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 11
-        uses: actions/setup-java@v3
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: "temurin"
-          java-version: "11"
+          java-version: "17"
 
       - name: Install Flutter
-        uses: subosito/flutter-action@v2.16.0
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
 
       - name: Get version from pubspec.yaml
         id: get_version
         run: |
           VERSION=$(sed -n 's/^version:[[:space:]]*\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' pubspec.yaml)
-          echo "::set-output name=version::$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Fetch SignWriting models
+        run: scripts/fetch_signwriting_models.sh
+
+      - name: Signing key (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/release.jks
+            printf 'storeFile=../release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+          else
+            echo "No signing secrets: release build falls back to the debug key."
+          fi
 
       - name: Dependencies
         run: flutter pub get
 
-      - name: Build APK (normal)
-        run: flutter build apk
+      - name: Test
+        run: |
+          flutter analyze
+          (cd packages/signbridge_core && dart pub get && dart test)
 
-      - name: Upload APK (normal)
-        uses: actions/upload-artifact@v3
+      # The ONNX Runtime plugin ships ARM libraries only, so release builds target arm64 and armv7.
+      - name: Build APKs (split per ABI)
+        run: flutter build apk --release --split-per-abi --target-platform android-arm64,android-arm
+
+      - name: Build App Bundle
+        run: flutter build appbundle --release --target-platform android-arm64,android-arm
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
         with:
-          name: apk-result-normal
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: apk-split-per-abi
+          path: build/app/outputs/flutter-apk/app-*-release.apk
 
-      - name: Build APK (split-per-ABI)
-        run: flutter build apk --split-per-abi
-
-      - name: Upload APK (split-per-ABI arm64-v8a)
-        uses: actions/upload-artifact@v3
+      - name: Upload App Bundle
+        uses: actions/upload-artifact@v4
         with:
-          name: apk-result-split-per-abi-arm64-v8a
-          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          name: app-bundle
+          path: build/app/outputs/bundle/release/app-release.aab
 
-      - name: Upload APK (split-per-ABI armeabi-v7a)
-        uses: actions/upload-artifact@v3
-        with:
-          name: apk-result-split-per-abi-armeabi-v7a
-          path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
 
-      - name: Upload APK (split-per-ABI x86_64)
-        uses: actions/upload-artifact@v3
+      - uses: subosito/flutter-action@v2
         with:
-          name: apk-result-split-per-abi-x86_64
-          path: build/app/outputs/flutter-apk/app-x86_64-release.apk
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Fetch SignWriting models
+        run: scripts/fetch_signwriting_models.sh
+
+      - run: flutter pub get
+
+      # Unsigned: sign and export from Xcode, or add your certificates and use `flutter build ipa`.
+      - name: Build iOS (no codesign)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry SignBridge-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipa
+          path: SignBridge-unsigned.ipa
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Rename assets
+        run: |
+          mkdir release
+          for f in artifacts/apk-split-per-abi/*.apk; do
+            abi=$(basename "$f" | sed 's/app-\(.*\)-release.apk/\1/')
+            cp "$f" "release/${APP_NAME}-${{ needs.android.outputs.version }}-${abi}.apk"
+          done
+          cp artifacts/app-bundle/app-release.aab "release/${APP_NAME}-${{ needs.android.outputs.version }}.aab"
+          cp artifacts/ios-unsigned-ipa/SignBridge-unsigned.ipa "release/${APP_NAME}-${{ needs.android.outputs.version }}-ios-unsigned.ipa"
 
       - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.get_version.outputs.version }}
-          release_name: Release v${{ steps.get_version.outputs.version }}
-          draft: false
-          prerelease: false
-
-      - name: Upload Normal APK Release Asset
-        uses: actions/upload-release-asset@v1
+          tag_name: v${{ needs.android.outputs.version }}
+          name: Release v${{ needs.android.outputs.version }}
+          files: release/*
         env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: build/app/outputs/flutter-apk/app-release.apk
-          asset_name: ${{ env.APP_NAME }}-${{ steps.get_version.outputs.version }}.apk
-          asset_content_type: application/vnd.android.package-archive
-
-      - name: Upload Split-Per-ABI APKs Release Assets (arm64-v8a)
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          asset_name: ${{ env.APP_NAME }}-${{ steps.get_version.outputs.version }}-arm64-v8a.apk
-          asset_content_type: application/vnd.android.package-archive
-
-      - name: Upload Split-Per-ABI APKs Release Assets (armeabi-v7a)
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
-          asset_name: ${{ env.APP_NAME }}-${{ steps.get_version.outputs.version }}-armeabi-v7a.apk
-          asset_content_type: application/vnd.android.package-archive
-
-      - name: Upload Split-Per-ABI APKs Release Assets (x86_64)
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: build/app/outputs/flutter-apk/app-x86_64-release.apk
-          asset_name: ${{ env.APP_NAME }}-${{ steps.get_version.outputs.version }}-x86_64.apk
-          asset_content_type: application/vnd.android.package-archive
+          GITHUB_TOKEN: ${{ secrets.TOKEN || secrets.GITHUB_TOKEN }}

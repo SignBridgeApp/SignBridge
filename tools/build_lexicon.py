@@ -10,7 +10,7 @@ Blob layout (little endian, before zlib):
   int16 [points][2][frames]   x/y quantised as round(v * SCALE), delta-coded along time (wrapping int16)
   uint8 [ceil(frames*points/8)] visibility bits, frame-major, LSB first
 
-Usage: uv run build_lexicon.py --out ../app/assets/lexicon [--face full|reduced]
+Usage: uv run build_lexicon.py --out ../assets/lexicon [--face full|reduced]
 """
 
 import argparse
@@ -207,7 +207,7 @@ def decode(blob: bytes, frames: int, points: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", type=Path, default=ROOT / "app" / "assets" / "lexicon")
+    ap.add_argument("--out", type=Path, default=ROOT / "assets" / "lexicon")
     ap.add_argument("--face", choices=["full", "reduced", "none"], default="full")
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
