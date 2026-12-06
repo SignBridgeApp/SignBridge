@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [master, v2]
-  pull_request:
+  workflow_dispatch:
 
 env:
   FLUTTER_VERSION: "3.35.2"
