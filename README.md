@@ -57,7 +57,7 @@ The same action is on the icon's long-press menu (Android shortcut, iOS quick ac
 
 At speaking pace (about 150 words a minute) a sentence cannot wait for its end: the transcript is cut into phrases of
 4 to 10 words at natural breaks (before *and*, *then*, *because*...), each phrase is translated and signed as soon as it
-is stable, and phrases play back to back. When the speaker gets ahead of the signer, playback speeds up (to 2.5x)
+is stable, and phrases play back to back. When the speaker gets ahead of the signer, playback speeds up (to 3x at most)
 instead of falling behind. A simulated 25-second talk finishes signing about 6 seconds after the speaker. A phrase is
 glossed without the rest of the sentence, so grammar that needs the whole sentence (a time word at the end) can be
 missed.

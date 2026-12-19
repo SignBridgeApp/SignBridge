@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -60,6 +61,7 @@ class _WidgetSession {
     switch (call.method) {
       case 'speech':
         final args = call.arguments as Map;
+        if (!kReleaseMode) debugPrint('signbridge: widget heard "${args['text']}" final=${args['final']}');
         _signer.onSpeech(args['text'] as String, isFinal: args['final'] as bool);
       case 'endUtterance':
         _signer.endUtterance();
@@ -102,7 +104,7 @@ class _WidgetSession {
       _dark ? const Color(0xFFFFB86B) : const Color(0xFFE8892B),
       _dark ? const Color(0x99EBEBF5) : const Color(0x993C3C43),
       false,
-      strokeBoost: 2.2,
+      strokeBoost: 1.6,
     ).paint(canvas, Size(_width.toDouble(), _height.toDouble()));
     final image = await recorder.endRecording().toImage(_width, _height);
     final data = await image.toByteData(format: ui.ImageByteFormat.rawRgba);

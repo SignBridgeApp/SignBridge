@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:signbridge_core/signbridge_core.dart';
@@ -70,6 +71,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    _watchdog?.cancel();
     _signer?.dispose();
     if (_live) WakelockPlus.disable();
     _pose.dispose();
@@ -99,6 +101,8 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   void _onSpeechStatus(String status) {
+    debugPrint('signbridge: speech status $status');
+    _lastSpeechEvent = DateTime.now();
     if (status != 'done' && status != 'notListening') return;
     if (!mounted || !_listening) return;
     setState(() => _listening = false);
@@ -108,6 +112,30 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     } else {
       _sign(_text.text);
     }
+  }
+
+  DateTime _lastSpeechEvent = DateTime.now();
+  Timer? _watchdog;
+
+  /// The recogniser sometimes ends a session without telling us (after a final result, or on a stalled start). Live
+  /// mode must not hang on that: cancel it and listen again.
+  Future<void> _forceRestart() async {
+    if (!_live || !mounted) return;
+    debugPrint('signbridge: restarting the recogniser');
+    await _speech.cancel();
+    if (!mounted || !_live) return;
+    _listening = false;
+    _signer?.endUtterance();
+    _restartSoon();
+  }
+
+  void _startWatchdog() {
+    _watchdog?.cancel();
+    _watchdog = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_live && _listening && DateTime.now().difference(_lastSpeechEvent) > const Duration(seconds: 7)) {
+        _forceRestart();
+      }
+    });
   }
 
   void _restartSoon() {
@@ -123,6 +151,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   static const _benignErrors = {'error_speech_timeout', 'error_no_match', 'error_busy', 'error_network_timeout'};
 
   void _onSpeechError(SpeechRecognitionError e) {
+    debugPrint('signbridge: speech error ${e.errorMsg} permanent=${e.permanent}');
     if (_live && _benignErrors.contains(e.errorMsg)) {
       if (_listening) setState(() => _listening = false);
       _signer?.endUtterance();
@@ -166,11 +195,13 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     );
     _signer!.begin();
     WakelockPlus.enable();
+    _startWatchdog();
     await _listenOnce();
   }
 
   Future<void> _stopLive({bool sign = false}) async {
     _live = false;
+    _watchdog?.cancel();
     WakelockPlus.disable();
     if (_listening) await _speech.stop();
     if (mounted) setState(() => _listening = false);
@@ -203,9 +234,18 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       ),
       onResult: (r) {
         final words = r.recognizedWords;
+        if (!kReleaseMode) debugPrint('signbridge: heard "$words" final=${r.finalResult}');
+        _lastSpeechEvent = DateTime.now();
         if (words.trim().isEmpty) return;
         _text.text = words;
         _signer?.onSpeech(words, isFinal: r.finalResult);
+        if (r.finalResult) {
+          // The session is over. Its 'done' status normally restarts listening; if that never comes, do it ourselves.
+          final at = _lastSpeechEvent;
+          Future.delayed(const Duration(milliseconds: 900), () {
+            if (_live && _listening && _lastSpeechEvent == at) _forceRestart();
+          });
+        }
       },
     );
   }

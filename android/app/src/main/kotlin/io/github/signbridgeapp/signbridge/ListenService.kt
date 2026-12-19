@@ -19,6 +19,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.Log
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -54,6 +55,8 @@ class ListenService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private var locale = Locale.getDefault().toLanguageTag()
     private var listening = false
+    private var generation = 0
+    private var restartPending = false
     private var lastSpeech = System.currentTimeMillis()
     private var debugReceiver: BroadcastReceiver? = null
 
@@ -164,9 +167,12 @@ class ListenService : Service() {
                 stopSelf()
                 return@post
             }
+            // Destroying a recogniser makes it report ERROR_SERVER_DISCONNECTED. Events of an old one are ignored, or
+            // they restart listening again and the sessions cancel each other.
+            val gen = ++generation
             recognizer?.destroy()
             val r = SpeechRecognizer.createSpeechRecognizer(this)
-            r.setRecognitionListener(listener)
+            r.setRecognitionListener(listenerFor(gen))
             recognizer = r
             listening = true
             r.startListening(
@@ -180,9 +186,14 @@ class ListenService : Service() {
     }
 
     private fun restartSoon() {
+        if (restartPending) return
+        restartPending = true
         listening = false
         channel?.invokeMethod("endUtterance", null)
-        handler.postDelayed({ startRecognizer() }, 250)
+        handler.postDelayed({
+            restartPending = false
+            startRecognizer()
+        }, 250)
     }
 
     private fun sendSpeech(text: String, final: Boolean) {
@@ -191,19 +202,26 @@ class ListenService : Service() {
         channel?.invokeMethod("speech", mapOf("text" to text, "final" to final))
     }
 
-    private val listener = object : RecognitionListener {
+    private fun listenerFor(gen: Int) = object : RecognitionListener {
+        private fun current() = gen == generation
+
         override fun onPartialResults(partialResults: Bundle?) {
+            if (!current()) return
             partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 ?.let { sendSpeech(it, false) }
         }
 
         override fun onResults(results: Bundle?) {
+            if (!current()) return
+            Log.i("SignBridgeListen", "results")
             results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 ?.let { sendSpeech(it, true) }
             restartSoon()
         }
 
         override fun onError(error: Int) {
+            if (!current()) return
+            Log.i("SignBridgeListen", "error $error")
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 stopSelf()
             } else {
@@ -212,7 +230,10 @@ class ListenService : Service() {
             }
         }
 
-        override fun onReadyForSpeech(params: Bundle?) {}
+        override fun onReadyForSpeech(params: Bundle?) {
+            if (current()) Log.i("SignBridgeListen", "ready")
+        }
+
         override fun onBeginningOfSpeech() {}
         override fun onRmsChanged(rmsdB: Float) {}
         override fun onBufferReceived(buffer: ByteArray?) {}

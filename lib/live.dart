@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
+
 import 'engine.dart';
 import 'pose_view.dart';
 
@@ -156,13 +158,31 @@ class LiveSigner {
     }
     final (plan, english, spoken) = _queue.removeFirst();
     controller.load(plan.animation);
+    _spelling = _spellingSpeed(plan);
     _adapt();
+    if (!kReleaseMode) {
+      debugPrint('signbridge: live phrase "$spoken" -> ${plan.chips.join(' ')} '
+          '(${(plan.animation.frames / plan.animation.fps).toStringAsFixed(1)} s, behind ${backlogSeconds.toStringAsFixed(1)} s, '
+          '${controller.boost.toStringAsFixed(2)}x)');
+    }
     onPlan?.call(plan, english, spoken);
+  }
+
+  // Fingerspelling is slow clip by clip; real signers spell about twice as fast as the isolated letters play.
+  double _spelling = 1.0;
+
+  static double _spellingSpeed(SignPlan plan) {
+    final a = plan.animation;
+    var letters = 0;
+    for (var i = 0; i < a.segments.length; i++) {
+      if (a.words[i].startsWith('#')) letters += a.segments[i].$2 - a.segments[i].$1;
+    }
+    return letters > a.frames / 2 ? 1.6 : 1.0;
   }
 
   void _adapt() {
     final behind = backlogSeconds;
-    controller.boost = behind <= 1.5 ? 1.0 : (1 + (behind - 1.5) / 4).clamp(1.0, 2.5);
+    controller.boost = ((behind <= 1.5 ? 1.0 : (1 + (behind - 1.5) / 4).clamp(1.0, 2.5)) * _spelling).clamp(1.0, 3.0);
   }
 
   void dispose() {
