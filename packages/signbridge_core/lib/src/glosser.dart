@@ -147,10 +147,12 @@ class AslGlosser {
   };
   static const _concessive = {'although', 'though'};
 
-  List<GlossSentence> gloss(String text) {
+  /// [markPast] adds the earlier-time sign to a simple-past sentence that has no time word. Live signing glosses a
+  /// sentence in pieces and turns it on for the first piece only, so the sign is not repeated.
+  List<GlossSentence> gloss(String text, {bool markPast = true}) {
     final result = <GlossSentence>[];
     for (final (toks, terminal) in _split(text)) {
-      final s = _glossSentence(toks, terminal);
+      final s = _glossSentence(toks, terminal, markPast: markPast);
       if (s.items.isNotEmpty) result.add(s);
     }
     return result;
@@ -284,7 +286,7 @@ class AslGlosser {
 
   // ---------------------------------------------------------------- sentence
 
-  GlossSentence _glossSentence(List<_Tok> raw, String terminal) {
+  GlossSentence _glossSentence(List<_Tok> raw, String terminal, {bool markPast = true}) {
     var toks = _spokenNumbersToDigits(raw);
     final tags = _tagger.tag([for (final t in toks) t.text, if (terminal.isNotEmpty) terminal]);
     for (var i = 0; i < toks.length; i++) {
@@ -312,7 +314,7 @@ class AslGlosser {
       items.addAll(clause.items);
     }
     // Simple past without any time word: mark it with an explicit earlier-time sign.
-    if (pastVerb && !question && !pastTime && !futureTime && vocabulary.contains('before') && items.isNotEmpty) {
+    if (markPast && pastVerb && !question && !pastTime && !futureTime && vocabulary.contains('before') && items.isNotEmpty) {
       items.insert(0, const GlossItem('', 'before'));
     }
 

@@ -1,4 +1,5 @@
 import 'package:google_mlkit_translation/google_mlkit_translation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SpokenLanguage {
   const SpokenLanguage(this.name, this.speechLocale, this.mlkit);
@@ -33,6 +34,15 @@ const languages = <SpokenLanguage>[
   SpokenLanguage('Russian', 'ru_RU', TranslateLanguage.russian),
   SpokenLanguage('Spanish', 'es_ES', TranslateLanguage.spanish),
 ];
+
+/// The spoken language is remembered, and the home-screen widget's background service reads it too.
+Future<SpokenLanguage> loadLanguage() async {
+  final name = (await SharedPreferences.getInstance()).getString('language');
+  return languages.firstWhere((l) => l.name == name, orElse: () => languages.first);
+}
+
+Future<void> saveLanguage(SpokenLanguage language) async =>
+    (await SharedPreferences.getInstance()).setString('language', language.name);
 
 /// On-device ML Kit translation into English. Language packs (~30 MB) download once on first use.
 class Translation {

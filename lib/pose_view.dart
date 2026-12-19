@@ -3,23 +3,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:signbridge_core/signbridge_core.dart';
 
-/// Plays a [SignAnimation] with a [Ticker]; frames are painted live, nothing is rasterised or encoded.
+/// Plays a [SignAnimation]. With a [TickerProvider] it runs itself; without one (a background service has no
+/// frames) the owner calls [advance]. Frames are painted live, nothing is rasterised or encoded.
 class PoseController extends ChangeNotifier {
-  PoseController(TickerProvider vsync) {
-    _ticker = vsync.createTicker(_onTick);
+  PoseController([TickerProvider? vsync]) {
+    _ticker = vsync?.createTicker(_onTick);
   }
 
-  late final Ticker _ticker;
+  Ticker? _ticker;
   SignAnimation? _animation;
   Duration _last = Duration.zero;
   double _position = 0;
   bool playing = false;
+
+  /// The user's choice (0.5x to 1.5x).
   double speed = 1.0;
+
+  /// Added on top of [speed] by live mode to catch up when speech outruns the signing.
+  double boost = 1.0;
+
+  /// Loop the animation (typed text) or stop on the last frame and call [onEnd] (live mode).
+  bool loop = true;
+  VoidCallback? onEnd;
 
   void setSpeed(double value) {
     speed = value;
     notifyListeners();
   }
+
   int _frame = 0;
 
   SignAnimation? get animation => _animation;
@@ -43,13 +54,15 @@ class PoseController extends ChangeNotifier {
     if (_position >= a.frames - 1) _position = 0;
     playing = true;
     _last = Duration.zero;
-    if (!_ticker.isActive) _ticker.start();
+    final t = _ticker;
+    if (t != null && !t.isActive) t.start();
     notifyListeners();
   }
 
   void pause() {
     playing = false;
-    if (_ticker.isActive) _ticker.stop();
+    final t = _ticker;
+    if (t != null && t.isActive) t.stop();
     notifyListeners();
   }
 
@@ -67,13 +80,28 @@ class PoseController extends ChangeNotifier {
   }
 
   void _onTick(Duration elapsed) {
-    final a = _animation;
-    if (a == null) return;
     final dt = _last == Duration.zero ? 0.0 : (elapsed - _last).inMicroseconds / 1e6;
     _last = elapsed;
-    _position += dt * a.fps * speed;
+    advance(dt);
+  }
+
+  /// Moves the playhead by [seconds] of real time.
+  void advance(double seconds) {
+    final a = _animation;
+    if (a == null || !playing) return;
+    _position += seconds * a.fps * speed * boost;
     final end = (a.frames - 1).toDouble();
-    if (_position >= end) _position = 0;
+    if (_position >= end) {
+      if (loop) {
+        _position = 0;
+      } else {
+        _position = end;
+        _frame = a.frames - 1;
+        pause();
+        onEnd?.call();
+        return;
+      }
+    }
     final f = _position.floor();
     if (f != _frame) {
       _frame = f;
@@ -83,7 +111,7 @@ class PoseController extends ChangeNotifier {
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _ticker?.dispose();
     super.dispose();
   }
 }
@@ -120,7 +148,7 @@ class PoseView extends StatelessWidget {
 }
 
 class PosePainter extends CustomPainter {
-  PosePainter(this.controller, this.lexicon, this.body, this.hands, this.face, this.mirror)
+  PosePainter(this.controller, this.lexicon, this.body, this.hands, this.face, this.mirror, {this.strokeBoost = 1.0})
       : super(repaint: controller);
 
   final PoseController controller;
@@ -129,6 +157,9 @@ class PosePainter extends CustomPainter {
   final Color hands;
   final Color face;
   final bool mirror;
+
+  /// Thicker lines for small renderings such as the home-screen widget.
+  final double strokeBoost;
 
   // Visible area in shoulder-width units, centred on the shoulders (y grows downwards).
   static const _minX = -1.15, _maxX = 1.1, _minY = -1.1, _maxY = 1.5;
@@ -150,7 +181,7 @@ class PosePainter extends CustomPainter {
 
     bool visible(int k) => a.visible[frame * p + k] == 1;
 
-    final stroke = (scale / 100).clamp(1.2, 5.0);
+    final stroke = (scale / 100).clamp(1.2, 5.0) * strokeBoost;
     for (final c in lexicon.components) {
       final isFace = c.name == 'FACE_LANDMARKS';
       final isHand = c.name.endsWith('HAND_LANDMARKS');

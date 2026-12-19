@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Tap to sign</string>
+    <string name="widget_subtitle">Tap to see signing live</string>
+    <string name="widget_stop">Stop listening</string>
+    <string name="widget_listening">Listening…</string>
+    <string name="notification_title">SignBridge is listening</string>
+    <string name="notification_stop">Stop</string>
+    <string name="widget_description">Tap to listen. The signer plays right here as people talk.</string>
+    <string name="shortcut_listen_short">Listen</string>
+    <string name="shortcut_listen_long">Listen and sign</string>
+</resources>

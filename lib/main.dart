@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'home.dart';
+// The widget's background engine starts widgetMain by name; importing keeps it in the build.
+// ignore: unused_import
+import 'widget_main.dart';
 import 'theme.dart';
 
 /// Light, dark, or follow the system. Persisted across launches.
