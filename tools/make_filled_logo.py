@@ -25,9 +25,34 @@ interior = empty & ~background
 filled = ndimage.binary_dilation(interior, structure=np.ones((3, 3)), iterations=3)
 filled = ndimage.binary_closing(filled, iterations=1)
 
-ys, xs = np.where(filled)
-box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-mask = Image.fromarray((filled * 255).astype(np.uint8)).crop(box)  # hands only, tight crop
+# The two hands, split at the widest empty column between them.
+cols = filled.any(axis=0)
+xs_on = np.where(cols)[0]
+gaps = np.diff(xs_on)
+i = int(gaps.argmax())
+split = (xs_on[i] + xs_on[i + 1]) // 2
+
+
+def tight(part):
+    ys, xs = np.where(part)
+    return Image.fromarray((part[ys.min():ys.max() + 1, xs.min():xs.max() + 1] * 255).astype(np.uint8))
+
+
+left = tight(filled[:, :split])
+right = tight(filled[:, split:])
+gap = int(gaps.max())
+# The open hand is narrower and taller than the fist. Scale it so both cover the same area; the boxes are then as
+# close in size as two different shapes get.
+s = ((left.width * left.height) / (right.width * right.height)) ** 0.5
+right = right.resize((round(right.width * s), round(right.height * s)), Image.LANCZOS)
+height = max(left.height, right.height)
+mask = Image.new("L", (left.width + gap + right.width, height), 0)
+mask.paste(left, (0, (height - left.height) // 2))
+mask.paste(right, (left.width + gap, (height - right.height) // 2))
+print("fist", left.size, "open hand", right.size, "scale", round(s, 3))
+cy, cx = np.mean(np.where(filled), axis=1)  # where the hands were, to keep the icon composition
+box = (int(cx - mask.width / 2), int(cy - mask.height / 2))
+
 SILVER = (224, 231, 241)  # SignBridge silver
 BLACK = (0, 0, 0)
 
@@ -45,8 +70,11 @@ def like(old: Image.Image, art: Image.Image | None = None) -> Image.Image:
     """Hands in the same place and size as the opaque part of [old]."""
     x0, y0, x1, y1 = old.getchannel("A").getbbox()
     out = Image.new("RGBA", old.size, (0, 0, 0, 0))
-    h = (art or hands).resize((x1 - x0, y1 - y0), Image.LANCZOS)
-    out.paste(h, (x0, y0), h)
+    art = art or hands
+    # Fit inside the old artwork's box without stretching: the hands changed shape slightly.
+    k = min((x1 - x0) / art.width, (y1 - y0) / art.height)
+    h = art.resize((round(art.width * k), round(art.height * k)), Image.LANCZOS)
+    out.paste(h, (x0 + (x1 - x0 - h.width) // 2, y0 + (y1 - y0 - h.height) // 2), h)
     return out
 
 
@@ -74,7 +102,7 @@ full = Image.open(source).convert("RGB")
 silver = SILVER
 sig = Image.new("RGBA", full.size, (0, 0, 0, 255))
 placed = Image.new("RGBA", full.size, (0, 0, 0, 0))
-placed.paste(hands, (box[0], box[1]), hands)
+placed.paste(hands, box, hands)
 sig.alpha_composite(placed)
 sig.convert("RGB").save(assets / "signbridge.png")
 
