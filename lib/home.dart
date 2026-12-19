@@ -12,13 +12,13 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'engine.dart';
 import 'launch.dart';
+import 'live.dart';
 import 'settings.dart';
 import 'signwriting.dart';
 import 'pose_view.dart';
 import 'theme.dart';
 import 'translation.dart';
 
-const _suggestions = ['Hello, how are you?', 'What is your name?', 'I want to drink water'];
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -35,6 +35,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   final _focus = FocusNode();
   Timer? _debounce;
 
+  final _engineLoad = SignEngine.load();
   SignEngine? _engine;
   final _signWriting = SignWritingManager();
   String? _fsw;
@@ -53,10 +54,13 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    SignEngine.load().then((e) {
+    _engineLoad.then((e) {
       if (mounted) setState(() => _engine = e);
     });
     WidgetsBinding.instance.addObserver(this);
+    loadLanguage().then((l) {
+      if (mounted) setState(() => _language = l);
+    });
     _signWriting.addListener(_onSignWriting);
     _signWriting.init();
     Launch.init(onListen: _startLive);
@@ -66,7 +70,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
-    _partialTimer?.cancel();
+    _signer?.dispose();
     if (_live) WakelockPlus.disable();
     _pose.dispose();
     _text.dispose();
@@ -84,8 +88,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   /// Live mode: the mic stays on while somebody talks. Each pause or finished phrase is signed straight away and
   /// listening restarts by itself, until the user taps stop.
   bool _live = false;
-  Timer? _partialTimer;
-  String _lastSigned = '';
+  LiveSigner? _signer;
 
   bool _restartPending = false;
 
@@ -100,6 +103,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (!mounted || !_listening) return;
     setState(() => _listening = false);
     if (_live) {
+      _signer?.endUtterance();
       _restartSoon();
     } else {
       _sign(_text.text);
@@ -121,6 +125,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   void _onSpeechError(SpeechRecognitionError e) {
     if (_live && _benignErrors.contains(e.errorMsg)) {
       if (_listening) setState(() => _listening = false);
+      _signer?.endUtterance();
       _restartSoon();
       return;
     }
@@ -153,19 +158,37 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (!await _ensureLanguage()) return;
     _setMessage(null);
     _live = true;
-    _lastSigned = '';
+    _signer ??= LiveSigner(
+      engine: _engine ?? await _engineLoad,
+      controller: _pose,
+      toEnglish: (spoken) => _language.mlkit == null ? Future.value(spoken) : _translation.toEnglish(_language, spoken),
+      onPlan: _onLivePlan,
+    );
+    _signer!.begin();
     WakelockPlus.enable();
     await _listenOnce();
   }
 
   Future<void> _stopLive({bool sign = false}) async {
     _live = false;
-    _partialTimer?.cancel();
     WakelockPlus.disable();
-    final text = _text.text;
     if (_listening) await _speech.stop();
     if (mounted) setState(() => _listening = false);
-    if (sign && text.trim() != _lastSigned) _sign(text);
+    // What was said but not signed yet still plays; the queue empties by itself.
+    if (sign) _signer?.finish();
+  }
+
+  void _onLivePlan(SignPlan plan, String english, String spoken) {
+    if (!mounted) return;
+    _englishText = english;
+    final request = ++_request;
+    setState(() {
+      _fsw = null;
+      _plan = plan;
+      _english = _language.mlkit == null ? null : english;
+      _message = null;
+    });
+    _writeSigns(english, request);
   }
 
   Future<void> _listenOnce() async {
@@ -182,21 +205,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         final words = r.recognizedWords;
         if (words.trim().isEmpty) return;
         _text.text = words;
-        _partialTimer?.cancel();
-        if (r.finalResult) {
-          _signLive(words);
-        } else {
-          // A short pause in the partial results is a phrase boundary: sign it without waiting for the final result.
-          _partialTimer = Timer(const Duration(milliseconds: 900), () => _signLive(words));
-        }
+        _signer?.onSpeech(words, isFinal: r.finalResult);
       },
     );
-  }
-
-  void _signLive(String words) {
-    if (words.trim() == _lastSigned) return;
-    _lastSigned = words.trim();
-    _sign(words);
   }
 
   Future<bool> _ensureLanguage() async {
@@ -233,6 +244,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   Future<void> _sign(String text) async {
+    _signer?.clear();
     final engine = _engine;
     final request = ++_request;
     text = text.trim();
@@ -301,13 +313,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     }
   }
 
-  void _useSuggestion(String s) {
-    HapticFeedback.selectionClick();
-    _text.text = s;
-    _focus.unfocus();
-    _sign(s);
-  }
-
   void _openSettings() {
     HapticFeedback.selectionClick();
     _focus.unfocus();
@@ -317,6 +322,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       signWriting: _signWriting,
       onLanguage: (l) {
         setState(() => _language = l);
+        saveLanguage(l);
         if (_text.text.isNotEmpty) _sign(_text.text);
       },
     );
@@ -360,7 +366,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   curve: Curves.easeOutCubic,
                   alignment: Alignment.topCenter,
                   child: _plan == null
-                      ? _Suggestions(onTap: _useSuggestion, visible: engine != null && _text.text.isEmpty)
+                      ? const SizedBox(height: 8)
                       : Column(
                           children: [
                             _Transcript(plan: _plan!, controller: _pose, english: _english),
@@ -480,7 +486,7 @@ class _Stage extends StatelessWidget {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Image.asset('assets/logo_mark.png', width: 120, color: p.tertiary, colorBlendMode: BlendMode.srcIn),
+                              Image.asset(p.dark ? 'assets/logo_mark_dark.png' : 'assets/logo_mark_light.png', width: 130),
                               const SizedBox(height: 16),
                               Text(
                                 message ?? 'Say or type something',
@@ -575,36 +581,6 @@ class _Pill extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           color: p.fill,
           child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _Suggestions extends StatelessWidget {
-  const _Suggestions({required this.onTap, required this.visible});
-
-  final ValueChanged<String> onTap;
-  final bool visible;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    if (!visible) return const SizedBox(height: 8);
-    return SizedBox(
-      height: 56,
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        scrollDirection: Axis.horizontal,
-        itemCount: _suggestions.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => CupertinoButton(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          minimumSize: Size.zero,
-          color: p.card,
-          borderRadius: BorderRadius.circular(20),
-          onPressed: () => onTap(_suggestions[i]),
-          child: Text(_suggestions[i], style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: p.label)),
         ),
       ),
     );

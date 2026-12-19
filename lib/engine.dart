@@ -33,8 +33,8 @@ class SignEngine {
   }
 
   /// English text to animation, or null when nothing can be signed.
-  SignPlan? plan(String englishText) {
-    final sentences = glosser.gloss(englishText);
+  SignPlan? plan(String englishText, {bool markPast = true}) {
+    final sentences = glosser.gloss(englishText, markPast: markPast);
     final signs = <String>[];
     final chips = <String>[];
     final chipOfSign = <int>[];

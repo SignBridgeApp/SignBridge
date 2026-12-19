@@ -49,12 +49,22 @@ Requires Flutter 3.35 or newer.
 
 ### Live listening: widget, shortcut, mic button
 
-Long-press the home screen, choose **Widgets > SignBridge** and drop the *Listen & sign* widget. One tap opens the app and
-starts listening, with no extra taps. The mic keeps listening while people talk: each pause or finished phrase is
-signed straight away, listening restarts by itself, and the screen stays on until you tap stop or leave the app (the
-mic is only used while SignBridge is on screen). The same tap-to-listen action is on the icon's long-press menu
-(Android shortcut, iOS quick action). The iOS quick action is untested, and there is no iOS home-screen widget yet:
-that needs a WidgetKit extension target in Xcode.
+Long-press the home screen, choose **Widgets > SignBridge** and drop the tall *Tap to sign* widget. One tap starts
+listening and **the signer plays inside the widget** while people talk, with what was heard under it and a stop button.
+Tapping the picture opens the app and carries on there; the app also stops the widget's microphone when it comes to the
+front. A foreground service with a notification keeps the microphone on (it stops itself after 5 minutes of silence).
+The same action is on the icon's long-press menu (Android shortcut, iOS quick action).
+
+At speaking pace (about 150 words a minute) a sentence cannot wait for its end: the transcript is cut into phrases of
+4 to 10 words at natural breaks (before *and*, *then*, *because*...), each phrase is translated and signed as soon as it
+is stable, and phrases play back to back. When the speaker gets ahead of the signer, playback speeds up (to 2.5x)
+instead of falling behind. A simulated 25-second talk finishes signing about 6 seconds after the speaker. A phrase is
+glossed without the rest of the sentence, so grammar that needs the whole sentence (a time word at the end) can be
+missed.
+
+Limits: the iOS quick action is untested and there is no iOS widget yet (it needs a WidgetKit extension in Xcode). The
+widget redraws at about 10 frames a second, which is choppier than the app. The widget uses Android's own speech
+recogniser, so it needs a phone that has one; in other languages it needs the language pack downloaded once in the app.
 
 ### SignWriting models (optional download)
 

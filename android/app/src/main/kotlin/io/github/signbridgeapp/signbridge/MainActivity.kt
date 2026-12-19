@@ -27,6 +27,17 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    // The app uses the microphone itself while it is on screen.
+    override fun onResume() {
+        super.onResume()
+        if (ListenService.running) {
+            startService(Intent(this, ListenService::class.java).setAction(ListenService.ACTION_STOP))
+        } else {
+            // Also refreshes placed widgets after an app update.
+            WidgetUi.render(this, live = false)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         consume(intent)?.let { channel?.invokeMethod("action", it) }

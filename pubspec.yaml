@@ -40,7 +40,8 @@ flutter:
 
   assets:
     - assets/logo.png
-    - assets/logo_mark.png
+    - assets/logo_mark_dark.png
+    - assets/logo_mark_light.png
     - assets/lexicon/
     - assets/lemmas.json
     - assets/pos_tagger.json.gz
@@ -51,14 +52,14 @@ flutter:
         - asset: assets/fonts/Inter.ttf
 
 # Regenerate with: dart run flutter_launcher_icons
-# signbridge.png is the logo on the SignBridge silver. v1 built the iOS icon from the transparent logo, which came out
+# signbridge.png is the logo: silver hands on black. v1 built the iOS icon from the transparent logo, which came out
 # as a solid black square; the opaque artwork is used for iOS and for Android's pre-adaptive icon instead.
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
   image_path: "assets/signbridge.png"
   remove_alpha_ios: true
-  adaptive_icon_background: "#E0E7F1"
+  adaptive_icon_background: "#000000"
   adaptive_icon_foreground: "assets/icon_foreground.png"
   min_sdk_android: 24
   web:
