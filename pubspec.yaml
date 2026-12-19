@@ -40,6 +40,7 @@ flutter:
 
   assets:
     - assets/logo.png
+    - assets/logo_silver.png
     - assets/logo_mark_dark.png
     - assets/logo_mark_light.png
     - assets/lexicon/

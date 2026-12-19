@@ -14,11 +14,9 @@
         android:padding="8dp">
 
         <ImageView
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:background="@drawable/widget_logo_bg"
+            android:layout_width="84dp"
+            android:layout_height="84dp"
             android:contentDescription="@string/widget_title"
-            android:padding="8dp"
             android:src="@drawable/widget_logo"/>
 
         <TextView
